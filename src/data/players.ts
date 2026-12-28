@@ -1,5 +1,6 @@
 import type { AuctionFormat, AuctionSetId, Player } from '../shared/types.ts';
 import { EXTRA_PLAYERS } from './extraPlayers.ts';
+import { MEGA_EXTRA_PLAYERS } from './megaExtraPlayers.ts';
 
 export const IPL_PLAYERS: Player[] = [
   // ===================== MARQUEE SET =====================
@@ -38,7 +39,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Powerplay Enforcer',
     stats: { matches: 272, runs: 7046, strikeRate: 132.1, wickets: 15, economy: 8.0 },
-    franchises: ['MI', 'SRH'],
+    franchises: ['SRH', 'MI'],
     wonTitle: true,
     captain: true,
   },
@@ -59,25 +60,6 @@ export const IPL_PLAYERS: Player[] = [
     stats: { matches: 145, runs: 69, strikeRate: 62.5, wickets: 183, economy: 7.2 },
     franchises: ['MI'],
     wonTitle: true,
-  },
-  {
-    id: 'ms-dhoni',
-    name: 'MS Dhoni',
-    country: 'India',
-    overseas: false,
-    role: 'WK',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm medium',
-    setId: 'MARQUEE',
-    basePriceLakhs: 200,
-    rating: 92,
-    age: 44,
-    capped: true,
-    specialty: 'Ice-Cold Finisher',
-    stats: { matches: 278, runs: 5439, strikeRate: 137.4, wickets: 0, economy: 0 },
-    franchises: ['CSK'],
-    wonTitle: true,
-    captain: true,
   },
   {
     id: 'rishabh-pant',
@@ -131,7 +113,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Clutch All-Rounder',
     stats: { matches: 152, runs: 2749, strikeRate: 146.9, wickets: 78, economy: 9.0 },
-    franchises: ['MI', 'GT'],
+    franchises: ['GT', 'MI'],
     wonTitle: true,
     captain: true,
   },
@@ -223,7 +205,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: '360° T20 Genius',
     stats: { matches: 166, runs: 4311, strikeRate: 148.6, wickets: 0, economy: 0 },
-    franchises: ['MI', 'KKR'],
+    franchises: ['KKR', 'MI'],
     wonTitle: true,
     captain: true,
   },
@@ -447,25 +429,6 @@ export const IPL_PLAYERS: Player[] = [
     wonTitle: true,
   },
   {
-    id: 'faf-du-plessis',
-    name: 'Faf du Plessis',
-    country: 'South Africa',
-    overseas: true,
-    role: 'BAT',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm leg-break',
-    setId: 'BATTERS',
-    basePriceLakhs: 150,
-    rating: 85,
-    age: 41,
-    capped: true,
-    specialty: 'Experienced Opener',
-    stats: { matches: 154, runs: 4773, strikeRate: 136.4, wickets: 0, economy: 0 },
-    franchises: ['CSK', 'RCB', 'DC'],
-    wonTitle: true,
-    captain: true,
-  },
-  {
     id: 'shimron-hetmyer',
     name: 'Shimron Hetmyer',
     country: 'West Indies',
@@ -497,7 +460,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Stylish Opener',
     stats: { matches: 74, runs: 1806, strikeRate: 127.8, wickets: 0, economy: 0 },
-    franchises: ['RCB', 'RR', 'LSG'],
+    franchises: ['RR', 'LSG', 'RCB'],
     wonTitle: true,
   },
   {
@@ -532,7 +495,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Power Finisher',
     stats: { matches: 50, runs: 846, strikeRate: 174.1, wickets: 0, economy: 0 },
-    franchises: ['RCB', 'MI'],
+    franchises: ['MI', 'RCB'],
     wonTitle: true,
   },
 
@@ -586,7 +549,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Elegant Strokeplayer',
     stats: { matches: 177, runs: 4704, strikeRate: 139.0, wickets: 0, economy: 0 },
-    franchises: ['RR', 'DC'],
+    franchises: ['DC', 'RR'],
     captain: true,
   },
   {
@@ -734,24 +697,6 @@ export const IPL_PLAYERS: Player[] = [
     captain: true,
   },
   {
-    id: 'andre-russell',
-    name: 'Andre Russell',
-    country: 'West Indies',
-    overseas: true,
-    role: 'AR',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm fast-medium',
-    setId: 'ALL_ROUNDERS',
-    basePriceLakhs: 200,
-    rating: 92,
-    age: 38,
-    capped: true,
-    specialty: 'Muscle Power & Wickets',
-    stats: { matches: 140, runs: 2651, strikeRate: 174.9, wickets: 123, economy: 9.4 },
-    franchises: ['DC', 'KKR'],
-    wonTitle: true,
-  },
-  {
     id: 'axar-patel',
     name: 'Axar Patel',
     country: 'India',
@@ -802,7 +747,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Match-Winner on His Day',
     stats: { matches: 141, runs: 2819, strikeRate: 155.1, wickets: 41, economy: 8.3 },
-    franchises: ['DC', 'MI', 'PBKS', 'RCB'],
+    franchises: ['DC', 'MI', 'RCB', 'PBKS'],
   },
   {
     id: 'sam-curran',
@@ -891,24 +836,6 @@ export const IPL_PLAYERS: Player[] = [
     franchises: ['RCB', 'SRH', 'GT'],
   },
   {
-    id: 'liam-livingstone',
-    name: 'Liam Livingstone',
-    country: 'England',
-    overseas: true,
-    role: 'AR',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm leg/off-break',
-    setId: 'ALL_ROUNDERS',
-    basePriceLakhs: 150,
-    rating: 86,
-    age: 32,
-    capped: true,
-    specialty: 'Huge Sixes & Dual Spin',
-    stats: { matches: 49, runs: 1051, strikeRate: 158.9, wickets: 13, economy: 8.9 },
-    franchises: ['RR', 'PBKS', 'RCB'],
-    wonTitle: true,
-  },
-  {
     id: 'venkatesh-iyer',
     name: 'Venkatesh Iyer',
     country: 'India',
@@ -925,23 +852,6 @@ export const IPL_PLAYERS: Player[] = [
     stats: { matches: 62, runs: 1468, strikeRate: 137.3, wickets: 3, economy: 9.0 },
     franchises: ['KKR'],
     wonTitle: true,
-  },
-  {
-    id: 'mitchell-marsh',
-    name: 'Mitchell Marsh',
-    country: 'Australia',
-    overseas: true,
-    role: 'AR',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm fast-medium',
-    setId: 'ALL_ROUNDERS',
-    basePriceLakhs: 150,
-    rating: 88,
-    age: 34,
-    capped: true,
-    specialty: 'Top-Order Enforcer',
-    stats: { matches: 55, runs: 1292, strikeRate: 142.3, wickets: 37, economy: 8.5 },
-    franchises: ['SRH', 'DC', 'LSG'],
   },
   {
     id: 'krunal-pandya',
@@ -1031,7 +941,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'First-Over Wicket Taker',
     stats: { matches: 120, runs: 85, strikeRate: 102.0, wickets: 143, economy: 8.3 },
-    franchises: ['SRH', 'KKR', 'DC', 'MI', 'RR'],
+    franchises: ['SRH', 'KKR', 'DC', 'RR', 'MI'],
     wonTitle: true,
   },
   {
@@ -1102,7 +1012,7 @@ export const IPL_PLAYERS: Player[] = [
     capped: true,
     specialty: 'Raw Express Pace',
     stats: { matches: 52, runs: 258, strikeRate: 152.0, wickets: 59, economy: 7.9 },
-    franchises: ['RR', 'MI'],
+    franchises: ['MI', 'RR'],
   },
   {
     id: 'bhuvneshwar-kumar',
@@ -1229,23 +1139,6 @@ export const IPL_PLAYERS: Player[] = [
     franchises: ['SRH', 'DC', 'CSK'],
   },
   {
-    id: 'marco-jansen',
-    name: 'Marco Jansen',
-    country: 'South Africa',
-    overseas: true,
-    role: 'BOWL',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Left-arm fast',
-    setId: 'FAST_BOWLERS',
-    basePriceLakhs: 150,
-    rating: 87,
-    age: 26,
-    capped: true,
-    specialty: 'Steep Bounce & Bat',
-    stats: { matches: 35, runs: 141, strikeRate: 118.0, wickets: 36, economy: 9.1 },
-    franchises: ['MI', 'SRH', 'PBKS'],
-  },
-  {
     id: 'mayank-yadav',
     name: 'Mayank Yadav',
     country: 'India',
@@ -1350,25 +1243,6 @@ export const IPL_PLAYERS: Player[] = [
     specialty: 'Rapid Wrong-Un Ace',
     stats: { matches: 77, runs: 32, strikeRate: 76.0, wickets: 72, economy: 8.2 },
     franchises: ['PBKS', 'LSG'],
-  },
-  {
-    id: 'r-ashwin',
-    name: 'Ravichandran Ashwin',
-    country: 'India',
-    overseas: false,
-    role: 'BOWL',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'Right-arm off-break',
-    setId: 'SPINNERS',
-    basePriceLakhs: 150,
-    rating: 85,
-    age: 39,
-    capped: true,
-    specialty: 'Tactical Mastermind',
-    stats: { matches: 221, runs: 833, strikeRate: 118.0, wickets: 187, economy: 7.2 },
-    franchises: ['CSK', 'PBKS', 'DC', 'RR'],
-    wonTitle: true,
-    captain: true,
   },
   {
     id: 'wanindu-hasaranga',
@@ -1754,6 +1628,7 @@ export const IPL_PLAYERS: Player[] = [
     stats: { matches: 31, runs: 661, strikeRate: 151.4, wickets: 0, economy: 0 },
     franchises: ['DC'],
   },
+  ...MEGA_EXTRA_PLAYERS,
 ];
 
 export const PLAYERS: Player[] = [...IPL_PLAYERS, ...EXTRA_PLAYERS];
@@ -1837,7 +1712,7 @@ export function buildAuctionQueue(
 
   if (format === 'WPL') {
     const wplPool = EXTRA_PLAYERS.filter((p) => p.pool === 'WPL' && !skip.has(p.id));
-    const bonusPool = shuffle(IPL_PLAYERS.filter((p) => !skip.has(p.id))).slice(0, 14);
+    const bonusPool = shuffle(IPL_PLAYERS.filter((p) => !skip.has(p.id))).slice(0, 24);
     for (const setId of SET_ORDER) {
       const group = wplPool.filter((p) => p.setId === setId);
       queue.push(...shuffle(group).map((p) => p.id));
@@ -1849,8 +1724,8 @@ export function buildAuctionQueue(
   if (format === 'LEGENDS') {
     const legends = EXTRA_PLAYERS.filter((p) => p.pool === 'LEGENDS' && !skip.has(p.id));
     const modernIcons = shuffle(
-      IPL_PLAYERS.filter((p) => p.rating >= 90 && !skip.has(p.id))
-    ).slice(0, 20);
+      IPL_PLAYERS.filter((p) => p.rating >= 88 && !skip.has(p.id))
+    ).slice(0, 40);
     const combined = [...legends, ...modernIcons];
     for (const setId of SET_ORDER) {
       const group = combined.filter((p) => p.setId === setId);
@@ -1871,13 +1746,13 @@ export function buildAuctionQueue(
 
   if (format === 'MINI') {
     const quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number> = {
-      MARQUEE: 6,
-      BATTERS: 8,
-      WICKETKEEPERS: 6,
-      ALL_ROUNDERS: 9,
-      FAST_BOWLERS: 9,
-      SPINNERS: 6,
-      UNCAPPED: 8,
+      MARQUEE: 12,
+      BATTERS: 20,
+      WICKETKEEPERS: 14,
+      ALL_ROUNDERS: 22,
+      FAST_BOWLERS: 24,
+      SPINNERS: 14,
+      UNCAPPED: 14,
     };
     for (const setId of SET_ORDER) {
       const group = shuffle(basePool.filter((p) => p.setId === setId));
@@ -1888,13 +1763,13 @@ export function buildAuctionQueue(
 
   // EXPRESS format
   const quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number> = {
-    MARQUEE: 8,
-    BATTERS: 6,
-    WICKETKEEPERS: 4,
-    ALL_ROUNDERS: 6,
-    FAST_BOWLERS: 6,
-    SPINNERS: 4,
-    UNCAPPED: 2,
+    MARQUEE: 12,
+    BATTERS: 14,
+    WICKETKEEPERS: 10,
+    ALL_ROUNDERS: 14,
+    FAST_BOWLERS: 14,
+    SPINNERS: 8,
+    UNCAPPED: 8,
   };
   for (const setId of SET_ORDER) {
     const group = shuffle(basePool.filter((p) => p.setId === setId));

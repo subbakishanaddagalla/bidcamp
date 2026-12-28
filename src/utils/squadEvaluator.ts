@@ -28,7 +28,10 @@ export interface SquadEvaluation {
   topBuy: BoughtPlayer | null;
 }
 
-export function evaluateTeamSquad(team: TeamSlotState): SquadEvaluation {
+export function evaluateTeamSquad(
+  team: TeamSlotState,
+  enforceMin18?: boolean
+): SquadEvaluation {
   const players = [...team.players].sort((a, b) => b.rating - a.rating);
   const counts = {
     BAT: players.filter((p) => p.role === 'BAT').length,
@@ -141,7 +144,8 @@ export function evaluateTeamSquad(team: TeamSlotState): SquadEvaluation {
   const rawOverall = avgRating * 0.62 * completeness + balanceScore * 0.38;
   const overallScore = players.length === 0 ? 0 : Math.min(99, Math.round(rawOverall));
 
-  const disqualified = players.length < MIN_SQUAD_FOR_QUALIFICATION;
+  const shouldEnforceMin18 = enforceMin18 ?? team.minSquad >= MIN_SQUAD_FOR_QUALIFICATION;
+  const disqualified = shouldEnforceMin18 && players.length < MIN_SQUAD_FOR_QUALIFICATION;
   let grade = 'D';
   if (disqualified) grade = 'DQ';
   else if (overallScore >= 88) grade = 'A+';
@@ -165,7 +169,7 @@ export function evaluateTeamSquad(team: TeamSlotState): SquadEvaluation {
     overallScore,
     grade,
     disqualified,
-    minRequiredPlayers: MIN_SQUAD_FOR_QUALIFICATION,
+    minRequiredPlayers: shouldEnforceMin18 ? MIN_SQUAD_FOR_QUALIFICATION : team.minSquad,
     playingXI: picked,
     bench,
     counts,

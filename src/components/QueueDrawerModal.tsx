@@ -96,13 +96,13 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({ open, room, 
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search player..."
-                className="w-40 rounded-md border border-white/[0.1] bg-[#0B1120] py-1.5 pl-8 pr-2.5 text-xs text-white focus:border-[#F59E0B] focus:outline-none"
+                className="w-40 rounded-md border border-white/[0.1] bg-[#0B1120] py-1.5 pl-8 pr-2.5 text-base sm:text-xs text-white focus:border-[#F59E0B] focus:outline-none"
               />
             </div>
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'ALL' | PlayerRole)}
-              className="rounded-md border border-white/[0.1] bg-[#0B1120] px-2.5 py-1.5 text-xs text-white"
+              className="rounded-md border border-white/[0.1] bg-[#0B1120] px-2.5 py-1.5 text-base sm:text-xs text-white"
             >
               <option value="ALL">All Roles</option>
               <option value="BAT">Batters</option>

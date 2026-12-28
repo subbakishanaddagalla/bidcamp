@@ -4,6 +4,7 @@ import { HomeView } from './components/HomeView.tsx';
 import { LiveRoomsView } from './components/LiveRoomsView.tsx';
 import { AuctionRoomView } from './components/AuctionRoomView.tsx';
 import { CreateRoomModal, type CreateRoomPayload } from './components/CreateRoomModal.tsx';
+import { WelcomeNameModal } from './components/WelcomeNameModal.tsx';
 import { CricketGridView } from './components/CricketGridView.tsx';
 import { OddOneOutView } from './components/OddOneOutView.tsx';
 import { evaluateTeamSquad } from './utils/squadEvaluator.ts';
@@ -47,11 +48,28 @@ function loadHistory(): SavedAuctionRecord[] {
 
 export default function App() {
   const [sessionId] = useState<string>(() => getOrCreateSessionId());
+  const [hasSavedName, setHasSavedName] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(NAME_KEY);
+      return Boolean(saved && saved.trim().length > 0);
+    } catch {
+      return false;
+    }
+  });
   const [displayName, setDisplayName] = useState<string>(() => {
     try {
-      return localStorage.getItem(NAME_KEY) || 'Skipper';
+      const saved = localStorage.getItem(NAME_KEY)?.trim();
+      return saved || '';
     } catch {
-      return 'Skipper';
+      return '';
+    }
+  });
+  const [nameModalOpen, setNameModalOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(NAME_KEY);
+      return !(saved && saved.trim().length > 0);
+    } catch {
+      return true;
     }
   });
 
@@ -112,8 +130,13 @@ export default function App() {
 
     savedRoomIdsRef.current.add(roomState.roomId);
     const ranked = roomState.teams
-      .map((t) => ({ team: t, ev: evaluateTeamSquad(t) }))
-      .sort((a, b) => b.ev.overallScore - a.ev.overallScore || b.team.purseLakhs - a.team.purseLakhs);
+      .map((t) => ({ team: t, ev: evaluateTeamSquad(t, roomState.settings.enforceMin18Rule) }))
+      .sort((a, b) => {
+        if (a.ev.disqualified !== b.ev.disqualified) {
+          return a.ev.disqualified ? 1 : -1;
+        }
+        return b.ev.overallScore - a.ev.overallScore || b.team.purseLakhs - a.team.purseLakhs;
+      });
     const myRankIdx = ranked.findIndex((r) => r.team.teamCode === myTeam.teamCode);
     const myEval = ranked[myRankIdx]?.ev;
     if (!myEval) return;
@@ -278,6 +301,7 @@ export default function App() {
   const handleCreateRoom = useCallback(
     async (payload: CreateRoomPayload) => {
       setDisplayName(payload.displayName);
+      setHasSavedName(true);
       try {
         localStorage.setItem(NAME_KEY, payload.displayName);
       } catch {
@@ -321,6 +345,7 @@ export default function App() {
         enableRetentions: false,
         enableRtm: format !== 'LEGENDS' && format !== 'WPL',
         includeAiPlayers: true,
+        enforceMin18Rule: format === 'MEGA',
         customPlayers: [],
       });
     },
@@ -351,6 +376,23 @@ export default function App() {
     setCreateOpen(true);
   }, []);
 
+  const handleSaveManagerName = useCallback(
+    (name: string) => {
+      const cleaned = name.trim().slice(0, 24);
+      if (!cleaned) return;
+      setDisplayName(cleaned);
+      setHasSavedName(true);
+      setNameModalOpen(false);
+      try {
+        localStorage.setItem(NAME_KEY, cleaned);
+      } catch {
+        // ignore
+      }
+      showToast(`Welcome, ${cleaned}! Your manager name is saved.`);
+    },
+    [showToast]
+  );
+
   const hideMobileNav =
     activeView === 'auction' &&
     Boolean(roomState) &&
@@ -373,6 +415,8 @@ export default function App() {
         <HomeView
           publicRooms={publicRooms}
           history={history}
+          managerName={displayName}
+          onEditManagerName={() => setNameModalOpen(true)}
           onQuickPlaySolo={handleQuickPlaySolo}
           onOpenCreate={handleOpenCreate}
           onJoinRoomCode={(code) => handleJoinRoom(code)}
@@ -400,6 +444,7 @@ export default function App() {
           onReleaseTeam={() => sendWs({ type: 'room:release_team' })}
           onToggleRetentions={(enabled) => sendWs({ type: 'room:toggle_retentions', enabled })}
           onToggleAiPlayers={(enabled) => sendWs({ type: 'room:toggle_ai_players', enabled })}
+          onToggleMin18Rule={(enabled) => sendWs({ type: 'room:toggle_min18_rule', enabled })}
           onAddCustomPlayer={(customPlayer) =>
             sendWs({ type: 'room:add_custom_player', customPlayer })
           }
@@ -457,6 +502,14 @@ export default function App() {
         onCreate={handleCreateRoom}
       />
 
+      <WelcomeNameModal
+        open={nameModalOpen}
+        initialName={displayName}
+        canClose={hasSavedName}
+        onSave={handleSaveManagerName}
+        onClose={() => setNameModalOpen(false)}
+      />
+
       {!hideMobileNav && (
         <MobileBottomNav
           activeView={activeView}
@@ -471,7 +524,9 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-20 left-4 right-4 z-50 rounded-xl border px-4 py-3 text-center text-sm font-medium shadow-2xl sm:bottom-5 sm:left-auto sm:right-5 sm:text-left ${
+          className={`fixed left-4 right-4 z-50 rounded-xl border px-4 py-3 text-center text-sm font-medium shadow-2xl sm:bottom-5 sm:left-auto sm:right-5 sm:text-left ${
+            hideMobileNav ? 'bottom-36' : 'bottom-20'
+          } ${
             toast.tone === 'error'
               ? 'border-[#EF4444]/50 bg-[#1F1218] text-[#FCA5A5]'
               : 'border-[#F59E0B]/40 bg-[#111A2E] text-[#F8FAFC]'

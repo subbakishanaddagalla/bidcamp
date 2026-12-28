@@ -19,6 +19,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import {
@@ -34,6 +35,7 @@ import {
 import { isSpeechSupported, speakVoicePreview } from '../utils/auctioneerVoice.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { TeamCrest } from './TeamCrest.tsx';
+import { useLiftToBid } from '../hooks/useLiftToBid.ts';
 
 const SET_CODES: Record<AuctionSetId, string> = {
   MARQUEE: 'M1',
@@ -148,6 +150,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
     room.currentBidderTeam === myTeam.teamCode &&
     (room.phase === 'LIVE' || room.phase === 'PAUSED');
 
+  const liftToBid = useLiftToBid({
+    canBid: myBidEligibility.canBid && !userHoldsBid,
+    onBid: () => onBid(),
+  });
+
   const setId: AuctionSetId = room.acceleratedStarted
     ? 'ACCELERATED'
     : currentPlayer?.setId ?? 'MARQUEE';
@@ -192,13 +199,22 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
     }, 40);
   };
 
-  const myPursePct = myTeam
-    ? Math.max(0, Math.min(100, Math.round((myTeam.purseLakhs / myTeam.initialPurseLakhs) * 100)))
-    : 0;
+  const myPursePct =
+    myTeam && myTeam.initialPurseLakhs > 0
+      ? Math.max(0, Math.min(100, Math.round((myTeam.purseLakhs / myTeam.initialPurseLakhs) * 100)))
+      : 0;
   const myOverseas = myTeam ? myTeam.players.filter((p) => p.overseas).length : 0;
 
   return (
-    <div className="md:hidden pb-36">
+    <div className="md:hidden pb-[calc(12rem+env(safe-area-inset-bottom,0px))]">
+      {/* Full-Screen Flash Glow Overlay on Lift-to-Bid */}
+      {liftToBid.flashActive && (
+        <div
+          aria-hidden="true"
+          className="animate-paddle-flash pointer-events-none fixed inset-0 z-50 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.95)_0%,rgba(253,224,71,0.75)_45%,rgba(245,158,11,0.45)_100%)]"
+        />
+      )}
+
       {/* Slim Mobile Room Header */}
       <header className="sticky top-14 z-20 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080E1A]/95 px-3 py-2 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2">
@@ -552,7 +568,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
         {room.phase === 'RTM_DECISION' && room.pendingRtm && (
           <section className="rounded-2xl border border-[#F59E0B]/60 bg-[#F59E0B]/12 p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
-              Right to Match · {room.pendingRtm.remainingSec}s left
+              Right to Match · Previous Franchise · {room.pendingRtm.remainingSec}s left
             </div>
             <div className="font-display mt-1 text-xl font-bold text-[#F8FAFC]">
               {FRANCHISE_MAP[room.pendingRtm.rtmTeam].name} can match{' '}
@@ -696,14 +712,14 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setMobileTab(id)}
-                className={`cursor-pointer inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors ${
+                className={`cursor-pointer inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-semibold transition-colors ${
                   mobileTab === id
                     ? 'bg-[#18233C] text-[#F8FAFC]'
                     : 'text-[#94A3B8]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
             ))}
           </div>
@@ -787,7 +803,10 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 const isMine = team.sessionId === sessionId;
                 const isLeading = room.currentBidderTeam === team.teamCode;
                 const osCount = team.players.filter((p) => p.overseas).length;
-                const pct = Math.round((team.purseLakhs / team.initialPurseLakhs) * 100);
+                const pct =
+                  team.initialPurseLakhs > 0
+                    ? Math.round((team.purseLakhs / team.initialPurseLakhs) * 100)
+                    : 0;
                 return (
                   <button
                     key={team.teamCode}
@@ -896,6 +915,63 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <span className="mt-0.5 text-[9px] text-[#94A3B8]">{r.label}</span>
               </button>
             ))}
+          </div>
+        )}
+
+        {/* Optional Lift-to-Bid Toggle Bar (mobile gameplay only) */}
+        {myTeam && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#101829]/90 px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <Zap
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  liftToBid.enabled ? 'text-[#FBBF24]' : 'text-[#64748B]'
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[11px] font-semibold leading-tight text-[#F8FAFC]">
+                    90° Lift to Bid · Flash
+                  </span>
+                  {liftToBid.enabled && liftToBid.tiltAngle !== null && (
+                    <span
+                      className={`shrink-0 font-mono text-[10px] font-semibold tabular-nums ${
+                        liftToBid.tiltAngle >= 80 && liftToBid.tiltAngle <= 110
+                          ? 'text-[#34D399]'
+                          : 'text-[#FBBF24]'
+                      }`}
+                    >
+                      {liftToBid.tiltAngle}°
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-[10px] leading-tight text-[#94A3B8]">
+                  {liftToBid.statusMessage
+                    ? liftToBid.statusMessage
+                    : 'Hold phone down, tilt to 90° to bid'}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={liftToBid.enabled}
+              aria-label="Toggle 90 degree lift to bid and flash"
+              onClick={() => void liftToBid.toggle()}
+              className={`cursor-pointer relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                liftToBid.enabled
+                  ? 'border-[#F59E0B] bg-[#F59E0B]'
+                  : 'border-white/[0.18] bg-[#080E1A]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4.5 w-4.5 transform rounded-full transition-transform ${
+                  liftToBid.enabled
+                    ? 'translate-x-5.5 bg-[#080E1A]'
+                    : 'translate-x-0.5 bg-[#94A3B8]'
+                }`}
+              />
+            </button>
           </div>
         )}
 
@@ -1025,7 +1101,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             value={chatText}
             onChange={(e) => setChatText(e.target.value)}
             placeholder="Message the room..."
-            className="h-10 min-w-0 flex-1 rounded-full border border-white/[0.1] bg-[#101829] px-4 text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-full border border-white/[0.1] bg-[#101829] px-4 text-base sm:text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
           />
 
           <button

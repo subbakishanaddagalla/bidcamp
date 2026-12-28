@@ -100,6 +100,7 @@ interface AuctionRoomViewProps {
   onReleaseTeam: () => void;
   onToggleRetentions: (enabled: boolean) => void;
   onToggleAiPlayers: (enabled: boolean) => void;
+  onToggleMin18Rule: (enabled: boolean) => void;
   onAddCustomPlayer: (player: CustomPlayerInput) => void;
   onStartAuction: () => void;
   onBid: (customAmountLakhs?: number) => void;
@@ -131,6 +132,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   onReleaseTeam,
   onToggleRetentions,
   onToggleAiPlayers,
+  onToggleMin18Rule,
   onAddCustomPlayer,
   onStartAuction,
   onBid,
@@ -457,14 +459,17 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
   const rankings = useMemo(() => {
     return room.teams
-      .map((team) => ({ team, eval: evaluateTeamSquad(team) }))
+      .map((team) => ({
+        team,
+        eval: evaluateTeamSquad(team, room.settings.enforceMin18Rule),
+      }))
       .sort((a, b) => {
         if (a.eval.disqualified !== b.eval.disqualified) {
           return a.eval.disqualified ? 1 : -1;
         }
         return b.eval.overallScore - a.eval.overallScore || b.team.purseLakhs - a.team.purseLakhs;
       });
-  }, [room.teams]);
+  }, [room.teams, room.settings.enforceMin18Rule]);
 
   const awards = useMemo(() => {
     const nonRetained = room.soldHistory.filter((p) => !p.isRetained);
@@ -516,6 +521,12 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-[#F59E0B]">RTM On</span>
+                </>
+              )}
+              {room.settings.enforceMin18Rule && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#F87171]">18-Min DQ</span>
                 </>
               )}
             </div>
@@ -618,7 +629,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             {/* Host Lobby Controls: Retentions & Custom Player */}
             {(isHost || humanCount <= 1) && (
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                {isIplFormat && (
+                {isHost && isIplFormat && (
                   <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#111A2E] px-4 py-3 text-sm text-[#CBD5E1]">
                     <span>Pre-Auction Retentions (2/team)</span>
                     <input
@@ -629,13 +640,24 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     />
                   </label>
                 )}
-                {!room.settings.isPublic && (
+                {isHost && !room.settings.isPublic && (
                   <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#111A2E] px-4 py-3 text-sm text-[#CBD5E1]">
                     <span>AI players for empty seats</span>
                     <input
                       type="checkbox"
                       checked={room.settings.includeAiPlayers}
                       onChange={(e) => onToggleAiPlayers(e.target.checked)}
+                      className="h-4 w-4 accent-[#F59E0B]"
+                    />
+                  </label>
+                )}
+                {isHost && (
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#111A2E] px-4 py-3 text-sm text-[#CBD5E1]">
+                    <span>18-player minimum rule (&lt;18 = DQ)</span>
+                    <input
+                      type="checkbox"
+                      checked={room.settings.enforceMin18Rule}
+                      onChange={(e) => onToggleMin18Rule(e.target.checked)}
                       className="h-4 w-4 accent-[#F59E0B]"
                     />
                   </label>
@@ -662,7 +684,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                   value={cpName}
                   onChange={(e) => setCpName(e.target.value)}
                   placeholder="Player name"
-                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-xs text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none sm:col-span-2"
+                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-xs text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none sm:col-span-2"
                 />
                 <input
                   type="text"
@@ -670,12 +692,12 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                   value={cpCountry}
                   onChange={(e) => setCpCountry(e.target.value)}
                   placeholder="Country"
-                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-xs text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-xs text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
                 />
                 <select
                   value={cpRole}
                   onChange={(e) => setCpRole(e.target.value as PlayerRole)}
-                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-2.5 py-2 text-xs text-white focus:border-[#F59E0B] focus:outline-none"
+                  className="rounded-md border border-white/[0.1] bg-[#0B1120] px-2.5 py-2 text-base sm:text-xs text-white focus:border-[#F59E0B] focus:outline-none"
                 >
                   <option value="BAT">BAT</option>
                   <option value="BOWL">BOWL</option>
@@ -689,13 +711,13 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 >
                   Add
                 </button>
-                <div className="flex items-center gap-3 text-xs text-[#94A3B8] sm:col-span-5">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#94A3B8] sm:col-span-5">
                   <label className="flex items-center gap-1.5">
                     Base
                     <select
                       value={cpBaseLakhs}
                       onChange={(e) => setCpBaseLakhs(Number(e.target.value))}
-                      className="rounded border border-white/[0.1] bg-[#0B1120] px-2 py-1 text-white"
+                      className="rounded border border-white/[0.1] bg-[#0B1120] px-2 py-1 text-base sm:text-xs text-white"
                     >
                       <option value={30}>₹30L</option>
                       <option value={50}>₹50L</option>
@@ -712,7 +734,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                       maxLength={2}
                       value={cpRating}
                       onChange={(e) => setCpRating(e.target.value.replace(/[^0-9]/g, ''))}
-                      className="w-16 rounded border border-white/[0.1] bg-[#0B1120] px-2 py-1 font-mono text-white"
+                      className="w-16 rounded border border-white/[0.1] bg-[#0B1120] px-2 py-1 font-mono text-base sm:text-xs text-white"
                     />
                   </label>
                 </div>
@@ -764,7 +786,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
                 placeholder="Say hello to the table..."
-                className="w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
               />
               <button
                 type="submit"
@@ -792,8 +814,8 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       PLAYER_MAP[id] || room.customPlayers.find((p) => p.id === id) || null;
 
     return (
-      <main className="mx-auto max-w-[820px] px-5 pb-20 pt-12 sm:px-8">
-        <div className="rounded-xl border border-white/[0.08] bg-[#111A2E] p-8 sm:p-10">
+      <main className="mx-auto max-w-[820px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12 md:pb-20">
+        <div className="rounded-xl border border-white/[0.08] bg-[#111A2E] p-5 sm:p-10">
           <div className="text-center">
             <div className="text-xs font-medium text-[#F59E0B]">Main Pool Complete</div>
             <h1 className="font-display mt-2 text-4xl font-bold text-[#F8FAFC]">
@@ -903,7 +925,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     const activeEntry = rankings.find((r) => r.team.teamCode === activeTeamCode) ?? rankings[0];
 
     return (
-      <main className="mx-auto max-w-[1280px] px-5 pb-20 pt-8 sm:px-8">
+      <main className="mx-auto max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 sm:pt-8 md:pb-20">
         <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-[#F59E0B]">
@@ -935,13 +957,19 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12">
           {/* Rankings Table */}
-          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111A2E] lg:col-span-7">
+          <div className="min-w-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#111A2E] lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-5 py-4">
               <h2 className="font-display text-2xl font-bold text-[#F8FAFC]">
                 Franchise Power Rankings
               </h2>
               <span className="text-xs text-[#94A3B8]">
-                Rule: &lt;18 players = <strong className="text-[#F87171]">DQ</strong>
+                {room.settings.enforceMin18Rule ? (
+                  <>
+                    Rule: &lt;18 players = <strong className="text-[#F87171]">DQ</strong>
+                  </>
+                ) : (
+                  'Relaxed squad limit (no DQ)'
+                )}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -1004,7 +1032,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             ev.disqualified ? 'text-[#F87171]' : 'text-[#CBD5E1]'
                           }`}
                         >
-                          {team.players.length}/18 ({ev.counts.overseas} OS)
+                          {room.settings.enforceMin18Rule
+                            ? `${team.players.length}/18`
+                            : `${team.players.length}/${team.maxSquad}`}{' '}
+                          ({ev.counts.overseas} OS)
                         </td>
                         <td className="tabular-nums px-4 py-3.5 font-mono text-[#10B981]">
                           {formatLakhsToCrores(team.purseLakhs)}
@@ -1029,7 +1060,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
           {/* Selected Franchise Playing XI */}
           {activeEntry && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#111A2E] p-6 lg:col-span-5">
+            <div className="min-w-0 rounded-xl border border-white/[0.08] bg-[#111A2E] p-4 sm:p-6 lg:col-span-5">
               <div className="flex items-center gap-3 border-b border-white/[0.07] pb-4">
                 <TeamCrest teamCode={activeEntry.team.teamCode} size="md" />
                 <div>
@@ -1149,6 +1180,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           roomName={room.roomName}
           rankings={rankings}
           voiceOn={voiceOn}
+          enforceMin18Rule={room.settings.enforceMin18Rule}
         />
       </main>
     );
@@ -1167,8 +1199,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       : SET_LABELS[currentPlayer.setId]
     : 'Next Lot';
 
-  const quickJump1 = nextBidLakhs + 100;
-  const quickJump2 = nextBidLakhs + 200;
+  const quickJump1 = nextBidLakhs + 50;
 
   let currentLotBidsCount = 0;
   for (const entry of room.bidLog) {
@@ -1631,7 +1662,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <div className="mt-5 flex flex-col gap-4 rounded-lg border border-[#F59E0B]/60 bg-[#F59E0B]/12 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#F59E0B]">
-                      Right to Match Card · {room.pendingRtm.remainingSec}s left
+                      Right to Match Card · Previous Franchise · {room.pendingRtm.remainingSec}s left
                     </div>
                     <div className="font-display mt-1 text-2xl font-bold text-[#F8FAFC]">
                       {FRANCHISE_MAP[room.pendingRtm.rtmTeam].name} can match{' '}
@@ -1728,28 +1759,23 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     </span>
                   </button>
 
-                  {myBidEligibility.canBid && myTeam && (
-                    <>
-                      {quickJump1 <= myTeam.purseLakhs && (
-                        <button
-                          type="button"
-                          onClick={() => onBid(quickJump1)}
-                          className="cursor-pointer whitespace-nowrap rounded-md border border-white/[0.14] bg-[#0B1120] px-3.5 py-3 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#F59E0B]"
-                        >
-                          Jump {formatLakhsToCrores(quickJump1)}
-                        </button>
-                      )}
-                      {quickJump2 <= myTeam.purseLakhs && (
-                        <button
-                          type="button"
-                          onClick={() => onBid(quickJump2)}
-                          className="cursor-pointer hidden sm:inline-flex whitespace-nowrap rounded-md border border-white/[0.14] bg-[#0B1120] px-3.5 py-3 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#F59E0B]"
-                        >
-                          Jump {formatLakhsToCrores(quickJump2)}
-                        </button>
-                      )}
-                    </>
-                  )}
+                  {myBidEligibility.canBid && myTeam && (() => {
+                    const slotsAfter = Math.max(0, myTeam.minSquad - myTeam.players.length - 1);
+                    const maxAllowed = myTeam.purseLakhs - slotsAfter * 30;
+                    return (
+                      <>
+                        {quickJump1 <= maxAllowed && (
+                          <button
+                            type="button"
+                            onClick={() => onBid(quickJump1)}
+                            className="cursor-pointer whitespace-nowrap rounded-md border border-white/[0.14] bg-[#0B1120] px-3.5 py-3 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#F59E0B]"
+                          >
+                            +₹50L ({formatLakhsToCrores(quickJump1)})
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="text-xs text-[#94A3B8]">
@@ -1884,7 +1910,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     value={chatText}
                     onChange={(e) => setChatText(e.target.value)}
                     placeholder="Send a reaction or bluff..."
-                    className="w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -1953,7 +1979,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               const isMine = team.sessionId === sessionId;
               const isLeading = room.currentBidderTeam === team.teamCode;
               const overseas = team.players.filter((p) => p.overseas).length;
-              const pursePct = Math.round((team.purseLakhs / team.initialPurseLakhs) * 100);
+              const pursePct =
+                team.initialPurseLakhs > 0
+                  ? Math.round((team.purseLakhs / team.initialPurseLakhs) * 100)
+                  : 0;
 
               return (
                 <button

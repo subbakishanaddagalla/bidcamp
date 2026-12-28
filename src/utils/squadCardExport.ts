@@ -11,10 +11,11 @@ export function buildSquadTextSummary(
   team: TeamSlotState,
   rank: number,
   totalTeams: number,
-  lineup?: ManualLineupConfig
+  lineup?: ManualLineupConfig,
+  enforceMin18?: boolean
 ): string {
   const f = FRANCHISE_MAP[team.teamCode];
-  const ev = evaluateTeamSquad(team);
+  const ev = evaluateTeamSquad(team, enforceMin18);
   const playersMap = new Map(team.players.map((p) => [p.playerId, p]));
   const xi: BoughtPlayer[] =
     lineup && lineup.starterIds.length > 0
@@ -23,9 +24,13 @@ export function buildSquadTextSummary(
           .filter((p): p is BoughtPlayer => Boolean(p))
       : ev.playingXI;
 
+  const statusLine = ev.disqualified
+    ? `Status: DISQUALIFIED (${team.players.length}/${ev.minRequiredPlayers} players minimum) · Purse Left ${formatLakhsToCrores(team.purseLakhs)}`
+    : `Rank #${rank}/${totalTeams} · Score ${ev.overallScore} (${ev.grade}) · Purse Left ${formatLakhsToCrores(team.purseLakhs)}`;
+
   const lines = [
     `${f.name} (${team.teamCode}) — BidCamp Squad`,
-    `Rank #${rank}/${totalTeams} · Score ${ev.overallScore} (${ev.grade}) · Purse Left ${formatLakhsToCrores(team.purseLakhs)}`,
+    statusLine,
     '',
     'Playing XI:',
     ...xi.map((p, idx) => {
@@ -49,10 +54,11 @@ export function downloadSquadCardPng(
   rank: number,
   totalTeams: number,
   roomName: string,
-  lineup?: ManualLineupConfig
+  lineup?: ManualLineupConfig,
+  enforceMin18?: boolean
 ): void {
   const f = FRANCHISE_MAP[team.teamCode];
-  const ev = evaluateTeamSquad(team);
+  const ev = evaluateTeamSquad(team, enforceMin18);
   const playersMap = new Map(team.players.map((p) => [p.playerId, p]));
   const xi: BoughtPlayer[] =
     lineup && lineup.starterIds.length > 0
@@ -127,11 +133,21 @@ export function downloadSquadCardPng(
   ctx.fillText(f.name, 232, 206);
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 26px sans-serif';
-  ctx.fillText(`Manager: ${team.managerName}  ·  Rank #${rank} of ${totalTeams}`, 232, 250);
+  ctx.fillText(
+    ev.disqualified
+      ? `Manager: ${team.managerName}  ·  DISQUALIFIED (${team.players.length}/${ev.minRequiredPlayers})`
+      : `Manager: ${team.managerName}  ·  Rank #${rank} of ${totalTeams}`,
+    232,
+    250
+  );
 
   // Stat boxes
   const stats = [
-    { label: 'SQUAD SCORE', value: `${ev.overallScore} (${ev.grade})`, color: '#F59E0B' },
+    {
+      label: ev.disqualified ? 'STATUS' : 'SQUAD SCORE',
+      value: ev.disqualified ? 'DQ (<18)' : `${ev.overallScore} (${ev.grade})`,
+      color: ev.disqualified ? '#F87171' : '#F59E0B',
+    },
     { label: 'BATTING / BOWL', value: `${ev.battingRating} / ${ev.bowlingRating}`, color: '#F8FAFC' },
     { label: 'PURSE LEFT', value: formatLakhsToCrores(team.purseLakhs), color: '#10B981' },
   ];

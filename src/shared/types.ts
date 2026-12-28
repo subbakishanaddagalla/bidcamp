@@ -175,6 +175,7 @@ export interface AuctionSettings {
   enableRetentions: boolean;
   enableRtm: boolean;
   includeAiPlayers: boolean;
+  enforceMin18Rule: boolean;
 }
 
 export interface RoomState {
@@ -243,6 +244,7 @@ export interface ClientToServerMessage {
     | 'room:release_team'
     | 'room:toggle_retentions'
     | 'room:toggle_ai_players'
+    | 'room:toggle_min18_rule'
     | 'room:add_custom_player'
     | 'auction:start'
     | 'auction:bid'
@@ -366,8 +368,7 @@ export function getBidIncrementLakhs(currentBidLakhs: number): number {
   if (currentBidLakhs < 100) return 10;
   if (currentBidLakhs < 200) return 20;
   if (currentBidLakhs < 500) return 25;
-  if (currentBidLakhs < 1000) return 50;
-  return 100;
+  return 50;
 }
 
 export function getNextBidLakhs(
@@ -398,7 +399,7 @@ export const ROLE_LABELS: Record<PlayerRole, string> = {
 };
 
 export const FORMAT_LABELS: Record<AuctionFormat, string> = {
-  EXPRESS: 'Express 36',
+  EXPRESS: 'Express 80',
   MINI: 'Mini Auction',
   MEGA: 'Mega Auction',
   LEGENDS: 'All-Time Legends',

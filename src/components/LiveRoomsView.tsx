@@ -59,7 +59,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
               onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
               placeholder="Room code"
               aria-label="Private room code"
-              className="font-mono min-h-[44px] w-full sm:w-36 rounded-lg border border-white/[0.12] bg-[#111A2E] px-3 py-2 text-sm uppercase tracking-widest text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+              className="font-mono min-h-[44px] w-full sm:w-36 rounded-lg border border-white/[0.12] bg-[#111A2E] px-3 py-2 text-base sm:text-sm uppercase tracking-widest text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
             />
             <button
               type="submit"

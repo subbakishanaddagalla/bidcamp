@@ -446,7 +446,7 @@ export const CricketGridView: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Type player name..."
-                className="w-full rounded-md border border-white/[0.12] bg-[#0B1120] py-2.5 pl-9 pr-3 text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="w-full rounded-md border border-white/[0.12] bg-[#0B1120] py-2.5 pl-9 pr-3 text-base sm:text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
               />
             </div>
 

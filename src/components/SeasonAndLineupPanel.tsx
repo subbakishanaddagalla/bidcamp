@@ -31,6 +31,7 @@ interface SeasonAndLineupPanelProps {
   roomName: string;
   rankings: { team: TeamSlotState; eval: ReturnType<typeof evaluateTeamSquad> }[];
   voiceOn: boolean;
+  enforceMin18Rule: boolean;
 }
 
 export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
@@ -39,6 +40,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
   roomName,
   rankings,
   voiceOn,
+  enforceMin18Rule,
 }) => {
   const [activeTab, setActiveTab] = useState<'simulator' | 'lineup'>('simulator');
   const [season, setSeason] = useState<SeasonResult | null>(null);
@@ -46,8 +48,8 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
 
   const initialAutoXI = useMemo(() => {
     if (!userTeam) return [];
-    return evaluateTeamSquad(userTeam).playingXI.map((p) => p.playerId);
-  }, [userTeam]);
+    return evaluateTeamSquad(userTeam, enforceMin18Rule).playingXI.map((p) => p.playerId);
+  }, [userTeam, enforceMin18Rule]);
 
   const [lineup, setLineup] = useState<ManualLineupConfig>(() => ({
     starterIds: initialAutoXI,
@@ -125,7 +127,8 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
       userRankIdx >= 0 ? userRankIdx + 1 : 1,
       teams.length,
       roomName,
-      lineup
+      lineup,
+      enforceMin18Rule
     );
   };
 
@@ -135,7 +138,8 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
       userTeam,
       userRankIdx >= 0 ? userRankIdx + 1 : 1,
       teams.length,
-      lineup
+      lineup,
+      enforceMin18Rule
     );
     try {
       await navigator.clipboard.writeText(text);
@@ -147,7 +151,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
   };
 
   return (
-    <section className="mt-8 rounded-xl border border-white/[0.08] bg-[#111A2E] p-6">
+    <section className="mt-8 rounded-xl border border-white/[0.08] bg-[#111A2E] p-4 sm:p-6">
       <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1 rounded-lg bg-[#0B1120] p-1 w-fit">
           <button
@@ -202,7 +206,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
       {activeTab === 'simulator' && (
         <div className="mt-6">
           {!season ? (
-            <div className="rounded-lg bg-[#0B1120] p-8 text-center">
+            <div className="rounded-lg bg-[#0B1120] p-5 sm:p-8 text-center">
               <Trophy className="mx-auto h-10 w-10 text-[#F59E0B]" />
               <h3 className="font-display mt-3 text-3xl font-bold text-[#F8FAFC]">
                 Simulate the Full Season
@@ -223,7 +227,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
           ) : (
             <div className="space-y-6">
               {/* Champion Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#F59E0B]/40 bg-gradient-to-r from-[#F59E0B]/15 via-[#111A2E] to-[#0B1120] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#F59E0B]/40 bg-gradient-to-r from-[#F59E0B]/15 via-[#111A2E] to-[#0B1120] p-4 sm:p-6">
                 <div className="flex items-center gap-4">
                   <TeamCrest teamCode={season.champion} size="lg" />
                   <div>
@@ -248,42 +252,42 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
 
               {/* Orange & Purple Caps */}
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#0B1120] p-4">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#0B1120] p-4">
+                  <div className="flex min-w-0 items-center gap-3">
                     <PlayerAvatar
                       playerId={season.orangeCap.playerId}
                       name={season.orangeCap.name}
                       size="md"
                     />
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#F97316]">Orange Cap</div>
-                      <div className="font-display text-2xl font-bold text-[#F8FAFC]">
+                      <div className="font-display truncate text-2xl font-bold text-[#F8FAFC]">
                         {season.orangeCap.name}
                       </div>
                       <div className="text-xs text-[#94A3B8]">{season.orangeCap.teamCode}</div>
                     </div>
                   </div>
-                  <div className="tabular-nums font-mono text-2xl font-bold text-[#F97316]">
+                  <div className="tabular-nums shrink-0 font-mono text-xl sm:text-2xl font-bold text-[#F97316]">
                     {season.orangeCap.runs} runs
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#0B1120] p-4">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#0B1120] p-4">
+                  <div className="flex min-w-0 items-center gap-3">
                     <PlayerAvatar
                       playerId={season.purpleCap.playerId}
                       name={season.purpleCap.name}
                       size="md"
                     />
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#A855F7]">Purple Cap</div>
-                      <div className="font-display text-2xl font-bold text-[#F8FAFC]">
+                      <div className="font-display truncate text-2xl font-bold text-[#F8FAFC]">
                         {season.purpleCap.name}
                       </div>
                       <div className="text-xs text-[#94A3B8]">{season.purpleCap.teamCode}</div>
                     </div>
                   </div>
-                  <div className="tabular-nums font-mono text-2xl font-bold text-[#A855F7]">
+                  <div className="tabular-nums shrink-0 font-mono text-xl sm:text-2xl font-bold text-[#A855F7]">
                     {season.purpleCap.wickets} wkts
                   </div>
                 </div>
@@ -291,7 +295,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
 
               {/* League Table + Playoffs */}
               <div className="grid gap-6 lg:grid-cols-12">
-                <div className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B1120] lg:col-span-7">
+                <div className="min-w-0 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B1120] lg:col-span-7">
                   <table className="w-full min-w-[440px] text-left text-sm">
                     <thead className="border-b border-white/[0.07] text-xs text-[#94A3B8]">
                       <tr>
@@ -345,7 +349,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                   </table>
                 </div>
 
-                <div className="space-y-3 lg:col-span-5">
+                <div className="min-w-0 space-y-3 lg:col-span-5">
                   <h4 className="font-display text-xl font-bold text-[#F8FAFC]">Playoff Results</h4>
                   {season.playoffs.map((m) => (
                     <div

@@ -135,7 +135,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Duel code"
-                className="font-mono w-28 rounded-md border border-white/[0.12] bg-[#0B1120] px-3 py-2 text-sm uppercase tracking-wider text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="font-mono w-28 rounded-md border border-white/[0.12] bg-[#0B1120] px-3 py-2 text-base sm:text-sm uppercase tracking-wider text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
               />
               <button
                 type="submit"

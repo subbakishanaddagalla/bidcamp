@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, ArrowLeftRight } from 'lucide-react';
 import {
   formatLakhsToCrores,
@@ -30,15 +30,32 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   onProposeTrade,
   onRespondTrade,
 }) => {
-  const otherTeams = room.teams.filter((t) => t.teamCode !== myTeam.teamCode);
+  const otherTeams = useMemo(
+    () =>
+      room.teams.filter(
+        (t) => t.teamCode !== myTeam.teamCode && (room.settings.includeAiPlayers || !t.isAI)
+      ),
+    [room.teams, room.settings.includeAiPlayers, myTeam.teamCode]
+  );
   const [targetCode, setTargetCode] = useState<TeamCode>(otherTeams[0]?.teamCode ?? 'CSK');
   const [offerPlayerId, setOfferPlayerId] = useState<string>(myTeam.players[0]?.playerId ?? '');
   const [requestPlayerId, setRequestPlayerId] = useState<string>('');
   const [cashCrores, setCashCrores] = useState<number>(0);
 
+  useEffect(() => {
+    if (!open) return;
+    if (otherTeams.length > 0 && !otherTeams.some((t) => t.teamCode === targetCode)) {
+      setTargetCode(otherTeams[0].teamCode);
+      setRequestPlayerId('');
+    }
+    if (myTeam.players.length > 0 && !myTeam.players.some((p) => p.playerId === offerPlayerId)) {
+      setOfferPlayerId(myTeam.players[0].playerId);
+    }
+  }, [open, otherTeams, targetCode, myTeam.players, offerPlayerId]);
+
   if (!open) return null;
 
-  const targetTeam = room.teams.find((t) => t.teamCode === targetCode) ?? otherTeams[0];
+  const targetTeam = otherTeams.find((t) => t.teamCode === targetCode) ?? otherTeams[0];
   const incomingPending = room.trades.filter(
     (t) => t.toTeam === myTeam.teamCode && t.status === 'PENDING'
   );
@@ -74,7 +91,9 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               Franchise Trade Desk
             </h3>
             <p className="mt-1 text-xs text-[#94A3B8]">
-              Swap players or purse cash. AI franchises evaluate fairness automatically.
+              {room.settings.includeAiPlayers
+                ? 'Swap players or purse cash. AI franchises evaluate fairness automatically.'
+                : 'Swap players or purse cash with other human managers in this room.'}
             </p>
           </div>
           <button
@@ -129,7 +148,11 @@ export const TradeModal: React.FC<TradeModalProps> = ({
         )}
 
         {/* Propose form */}
-        {myTeam.players.length === 0 ? (
+        {otherTeams.length === 0 ? (
+          <p className="py-8 text-center text-sm text-[#94A3B8]">
+            No other human managers have joined this humans-only room yet.
+          </p>
+        ) : myTeam.players.length === 0 ? (
           <p className="py-8 text-center text-sm text-[#94A3B8]">
             Sign at least one player before proposing a trade.
           </p>
@@ -141,7 +164,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 <select
                   value={offerPlayerId || myTeam.players[0]?.playerId}
                   onChange={(e) => setOfferPlayerId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm text-white"
+                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm text-white"
                 >
                   {myTeam.players.map((p) => (
                     <option key={p.playerId} value={p.playerId}>
@@ -153,12 +176,12 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               <div>
                 <label className="block text-xs font-medium text-[#CBD5E1]">Trade partner</label>
                 <select
-                  value={targetCode}
+                  value={targetTeam?.teamCode ?? targetCode}
                   onChange={(e) => {
                     setTargetCode(e.target.value as TeamCode);
                     setRequestPlayerId('');
                   }}
-                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm text-white"
+                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm text-white"
                 >
                   {otherTeams.map((t) => (
                     <option key={t.teamCode} value={t.teamCode}>
@@ -175,7 +198,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 <select
                   value={requestPlayerId}
                   onChange={(e) => setRequestPlayerId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm text-white"
+                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm text-white"
                 >
                   <option value="">All-cash transfer</option>
                   {(targetTeam?.players ?? []).map((p) => (
@@ -194,9 +217,12 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                   step={0.5}
                   min={-15}
                   max={15}
-                  value={cashCrores}
-                  onChange={(e) => setCashCrores(Number(e.target.value))}
-                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-sm font-mono text-white"
+                  value={Number.isFinite(cashCrores) ? cashCrores : 0}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setCashCrores(Number.isFinite(next) ? next : 0);
+                  }}
+                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B1120] px-3 py-2 text-base sm:text-sm font-mono text-white"
                 />
               </div>
             </div>

@@ -28,6 +28,7 @@ import {
   getNextBidLakhs,
 } from './src/shared/types.ts';
 import { DEFAULT_TEAM_ORDER, FRANCHISE_MAP } from './src/data/teams.ts';
+import { PLAYER_PHOTO_URLS } from './src/data/playerPhotoMap.ts';
 import {
   FRANCHISE_RETENTIONS,
   IPL_PLAYERS,
@@ -94,21 +95,38 @@ function generateCode(existingMap: Map<string, unknown>, prefix = ''): string {
 function getDefaultPurseForFormat(format: AuctionFormat): number {
   if (format === 'MEGA') return 12000;
   if (format === 'MINI') return 5500;
-  if (format === 'LEGENDS') return 11000;
-  if (format === 'WPL') return 6500;
+  if (format === 'LEGENDS') return 12000;
+  if (format === 'WPL') return 8500;
   return 8500;
 }
 
-function getDefaultSquadLimits(format: AuctionFormat): {
+function getDefaultSquadLimits(
+  format: AuctionFormat,
+  enforceMin18Rule?: boolean
+): {
   minSquad: number;
   maxSquad: number;
   maxOverseas: number;
 } {
-  if (format === 'EXPRESS') return { minSquad: 6, maxSquad: 12, maxOverseas: 5 };
-  if (format === 'MINI') return { minSquad: 6, maxSquad: 14, maxOverseas: 6 };
-  if (format === 'WPL') return { minSquad: 6, maxSquad: 12, maxOverseas: 5 };
-  if (format === 'LEGENDS') return { minSquad: 8, maxSquad: 15, maxOverseas: 6 };
-  return { minSquad: 18, maxSquad: 25, maxOverseas: 8 };
+  const base =
+    format === 'EXPRESS'
+      ? { minSquad: 6, maxSquad: 12, maxOverseas: 5 }
+      : format === 'MINI'
+        ? { minSquad: 6, maxSquad: 14, maxOverseas: 6 }
+        : format === 'WPL'
+          ? { minSquad: 6, maxSquad: 12, maxOverseas: 5 }
+          : format === 'LEGENDS'
+            ? { minSquad: 8, maxSquad: 15, maxOverseas: 6 }
+            : { minSquad: 10, maxSquad: 25, maxOverseas: 8 };
+  const enforce = enforceMin18Rule ?? format === 'MEGA';
+  if (enforce) {
+    return {
+      minSquad: 18,
+      maxSquad: Math.max(base.maxSquad, 25),
+      maxOverseas: base.maxOverseas,
+    };
+  }
+  return base;
 }
 
 function getRoomPlayer(room: InternalRoom, id: string): Player | undefined {
@@ -175,13 +193,18 @@ function createRoom(params: {
   enableRetentions?: boolean;
   enableRtm?: boolean;
   includeAiPlayers?: boolean;
+  enforceMin18Rule?: boolean;
   customPlayers?: CustomPlayerInput[];
 }): InternalRoom {
   const roomId = generateCode(rooms);
   const teamCount = Math.max(4, Math.min(10, Math.round(params.teamCount / 2) * 2));
   const selectedCodes = DEFAULT_TEAM_ORDER.slice(0, teamCount);
   const purse = params.initialPurseLakhs || getDefaultPurseForFormat(params.format);
-  const limits = getDefaultSquadLimits(params.format);
+  const enforceMin18Rule =
+    typeof params.enforceMin18Rule === 'boolean'
+      ? params.enforceMin18Rule
+      : params.format === 'MEGA';
+  const limits = getDefaultSquadLimits(params.format, enforceMin18Rule);
 
   const settings: AuctionSettings = {
     format: params.format,
@@ -197,6 +220,7 @@ function createRoom(params: {
     enableRetentions: Boolean(params.enableRetentions),
     enableRtm: params.enableRtm !== false,
     includeAiPlayers: params.isPublic ? true : params.includeAiPlayers !== false,
+    enforceMin18Rule,
   };
 
   const teams: TeamSlotState[] = selectedCodes.map((code) => ({
@@ -666,16 +690,22 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
     const winnerCode = state.currentBidderTeam;
     const price = state.currentBidLakhs;
 
-    // Check RTM eligibility for a former franchise in the room
+    // Check RTM eligibility ONLY for the player's most recent (previous) franchise
     if (state.settings.enableRtm && !state.acceleratedStarted) {
-      const rtmTeam = state.teams.find(
-        (t) =>
-          t.teamCode !== winnerCode &&
-          t.rtmRemaining > 0 &&
-          (!t.isAI || state.settings.includeAiPlayers) &&
-          player.franchises.includes(t.teamCode) &&
-          canTeamBid(room, t, player, price, true).ok
-      );
+      const previousFranchise =
+        player.franchises.length > 0
+          ? player.franchises[player.franchises.length - 1]
+          : null;
+      const rtmTeam = previousFranchise
+        ? state.teams.find(
+            (t) =>
+              t.teamCode === previousFranchise &&
+              t.teamCode !== winnerCode &&
+              t.rtmRemaining > 0 &&
+              (!t.isAI || state.settings.includeAiPlayers) &&
+              canTeamBid(room, t, player, price, true).ok
+          )
+        : undefined;
 
       if (rtmTeam) {
         state.phase = 'RTM_DECISION';
@@ -696,7 +726,7 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
           amountLakhs: price,
           managerName: rtmTeam.managerName,
           type: 'RTM',
-          message: `RTM card available for ${rtmTeam.teamCode} on ${player.name}`,
+          message: `RTM card available for previous franchise ${rtmTeam.teamCode} on ${player.name}`,
         });
         broadcastState(room);
         return;
@@ -996,7 +1026,7 @@ const playerPhotoCache = new Map<string, CachedPhoto>();
 const inFlightPhotos = new Map<string, Promise<CachedPhoto>>();
 
 // Concurrency limiter to avoid triggering Wikipedia / TheSportsDB 429 bursts
-const MAX_CONCURRENT_PHOTO_FETCHES = 4;
+const MAX_CONCURRENT_PHOTO_FETCHES = 8;
 let activePhotoFetches = 0;
 const photoWaitQueue: Array<() => void> = [];
 
@@ -1023,7 +1053,6 @@ const WIKI_TITLE_OVERRIDES: Record<string, string> = {
   'rinku-singh': 'Rinku_Singh_(cricketer)',
   'shahrukh-khan': 'Shahrukh_Khan_(cricketer)',
   'rahul-chahar': 'Rahul_Chahar',
-  'r-ashwin': 'Ravichandran_Ashwin',
   't-natarajan': 'T._Natarajan',
   'sai-kishore': 'R._Sai_Kishore',
   'abhishek-sharma': 'Abhishek_Sharma_(cricketer)',
@@ -1037,9 +1066,7 @@ const WIKI_TITLE_OVERRIDES: Record<string, string> = {
   'abdul-samad': 'Abdul_Samad_(Indian_cricketer)',
   'varun-chakravarthy': 'Varun_Chakaravarthy',
   'kl-rahul': 'KL_Rahul',
-  'ms-dhoni': 'MS_Dhoni',
   'rashid-khan': 'Rashid_Khan',
-  'mitchell-marsh': 'Mitchell_Marsh',
   'smriti-mandhana': 'Smriti_Mandhana',
   'harmanpreet-kaur': 'Harmanpreet_Kaur',
   'ellyse-perry': 'Ellyse_Perry',
@@ -1121,10 +1148,13 @@ async function fetchWikiSummary(slug: string): Promise<{
       text.includes('ipl') ||
       text.includes('wpl') ||
       text.includes('wicket-keeper') ||
+      text.includes('wicketkeeper') ||
       text.includes('all-rounder') ||
-      text.includes('fast bowler') ||
+      text.includes('allrounder') ||
+      text.includes('bowler') ||
       text.includes('batsman') ||
-      text.includes('batter');
+      text.includes('batter') ||
+      text.includes('spinner');
     return {
       ok: true,
       transient: false,
@@ -1204,40 +1234,42 @@ async function resolvePlayerPhoto(playerId: string): Promise<CachedPhoto> {
       const player = PLAYER_MAP[playerId];
       if (!player) return { found: false, fetchedAt: Date.now() };
 
-      const underscored = player.name.trim().replace(/\s+/g, '_');
-      const candidates: string[] = [];
-      const addCandidate = (slug: string) => {
-        if (!candidates.includes(slug)) candidates.push(slug);
-      };
-
-      if (WIKI_TITLE_OVERRIDES[playerId]) addCandidate(WIKI_TITLE_OVERRIDES[playerId]);
-      addCandidate(encodeURIComponent(underscored));
-      const demonym = COUNTRY_DEMONYMS[player.country];
-      if (demonym) {
-        addCandidate(encodeURIComponent(`${underscored}_(${demonym}_cricketer)`));
-      }
-      addCandidate(encodeURIComponent(`${underscored}_(cricketer)`));
-
-      let chosenUrl: string | null = null;
+      let chosenUrl: string | null = PLAYER_PHOTO_URLS[playerId] ?? null;
       let sawTransient = false;
 
-      for (const slug of candidates) {
-        const info = await fetchWikiSummary(slug);
-        if (info.transient) {
-          sawTransient = true;
-          continue;
-        }
-        if (info.ok && info.isCricketer && info.thumbUrl) {
-          chosenUrl = info.thumbUrl;
-          break;
-        }
-      }
-
-      // Fallback: TheSportsDB official cricket player cutout/thumb when Wikipedia has none
       if (!chosenUrl) {
-        const sdb = await fetchSportsDbPhoto(player.name);
-        if (sdb.transient) sawTransient = true;
-        if (sdb.url) chosenUrl = sdb.url;
+        const underscored = player.name.trim().replace(/\s+/g, '_');
+        const candidates: string[] = [];
+        const addCandidate = (slug: string) => {
+          if (!candidates.includes(slug)) candidates.push(slug);
+        };
+
+        if (WIKI_TITLE_OVERRIDES[playerId]) addCandidate(WIKI_TITLE_OVERRIDES[playerId]);
+        addCandidate(encodeURIComponent(underscored));
+        const demonym = COUNTRY_DEMONYMS[player.country];
+        if (demonym) {
+          addCandidate(encodeURIComponent(`${underscored}_(${demonym}_cricketer)`));
+        }
+        addCandidate(encodeURIComponent(`${underscored}_(cricketer)`));
+
+        for (const slug of candidates) {
+          const info = await fetchWikiSummary(slug);
+          if (info.transient) {
+            sawTransient = true;
+            continue;
+          }
+          if (info.ok && info.isCricketer && info.thumbUrl) {
+            chosenUrl = info.thumbUrl;
+            break;
+          }
+        }
+
+        // Fallback: TheSportsDB official cricket player cutout/thumb when Wikipedia has none
+        if (!chosenUrl) {
+          const sdb = await fetchSportsDbPhoto(player.name);
+          if (sdb.transient) sawTransient = true;
+          if (sdb.url) chosenUrl = sdb.url;
+        }
       }
 
       if (!chosenUrl || !isAllowedPhotoHost(chosenUrl)) {
@@ -1393,6 +1425,10 @@ async function bootstrap() {
       enableRetentions: Boolean(body.enableRetentions),
       enableRtm: body.enableRtm !== false,
       includeAiPlayers: body.includeAiPlayers !== false,
+      enforceMin18Rule:
+        typeof body.enforceMin18Rule === 'boolean'
+          ? body.enforceMin18Rule
+          : format === 'MEGA',
       customPlayers: Array.isArray(body.customPlayers) ? body.customPlayers : undefined,
     });
 
@@ -1650,6 +1686,21 @@ async function bootstrap() {
           break;
         }
 
+        case 'room:toggle_min18_rule': {
+          if (!isHost || room.state.phase !== 'LOBBY') return;
+          const nextEnabled = Boolean(msg.enabled);
+          const nextLimits = getDefaultSquadLimits(room.state.settings.format, nextEnabled);
+          room.state.settings.enforceMin18Rule = nextEnabled;
+          room.state.settings.minSquad = nextLimits.minSquad;
+          room.state.settings.maxSquad = nextLimits.maxSquad;
+          for (const t of room.state.teams) {
+            t.minSquad = nextLimits.minSquad;
+            t.maxSquad = nextLimits.maxSquad;
+          }
+          broadcastState(room);
+          break;
+        }
+
         case 'room:add_custom_player': {
           if (room.state.phase !== 'LOBBY' || !msg.customPlayer?.name?.trim()) return;
           const cp = msg.customPlayer;
@@ -1812,7 +1863,8 @@ async function bootstrap() {
           const reqP = msg.requestPlayerId
             ? toTeam.players.find((p) => p.playerId === msg.requestPlayerId) ?? null
             : null;
-          const cash = Math.round(Number(msg.cashFromSenderLakhs) || 0);
+          const rawCash = Number(msg.cashFromSenderLakhs);
+          const cash = Number.isFinite(rawCash) ? Math.round(rawCash) : 0;
 
           const trade: TradeProposal = {
             id: randomUUID().slice(0, 8),
@@ -1901,6 +1953,7 @@ async function bootstrap() {
     });
 
     ws.on('close', detachAll);
+    ws.on('error', detachAll);
   });
 
   if (process.env.NODE_ENV !== 'production') {

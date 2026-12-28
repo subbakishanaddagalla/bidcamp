@@ -17,6 +17,8 @@ const GRID_IMG = '/src/assets/images/cricket_grid_feature_1798376082611.jpg';
 interface HomeViewProps {
   publicRooms: PublicRoomSummary[];
   history: SavedAuctionRecord[];
+  managerName?: string;
+  onEditManagerName?: () => void;
   onQuickPlaySolo: (format: AuctionFormat) => Promise<void>;
   onOpenCreate: (format?: AuctionFormat) => void;
   onJoinRoomCode: (code: string) => void;
@@ -26,6 +28,8 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   publicRooms,
   history,
+  managerName,
+  onEditManagerName,
   onQuickPlaySolo,
   onOpenCreate,
   onJoinRoomCode,
@@ -33,6 +37,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [startingSolo, setStartingSolo] = useState(false);
+  const [selectedFormat, setSelectedFormat] = useState<AuctionFormat>('MEGA');
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,9 +72,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="relative z-10 p-7 sm:p-12 lg:col-span-7">
-            <p className="text-sm font-medium text-[#F59E0B]">
-              IPL Mega Auction Simulator · Real-Time Multiplayer
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium">
+              <span className="text-[#F59E0B]">IPL Mega Auction Simulator · Real-Time Multiplayer</span>
+              {managerName && (
+                <>
+                  <span aria-hidden="true" className="text-[#475569]">·</span>
+                  <span className="text-[#CBD5E1]">
+                    Hi, <strong className="font-semibold text-white">{managerName}</strong>
+                  </span>
+                  {onEditManagerName && (
+                    <button
+                      type="button"
+                      onClick={onEditManagerName}
+                      className="cursor-pointer text-xs font-semibold text-[#F59E0B] underline-offset-4 hover:underline"
+                    >
+                      Change
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
             <h1 className="font-display mt-3 max-w-2xl text-[clamp(2.4rem,4.6vw,4rem)] font-bold leading-[1.04] tracking-wide text-[#F8FAFC]">
               Bid for Players. Build Your Dream Team. Own the Game.
             </h1>
@@ -109,7 +131,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Room code (e.g. A1B2C3)"
                 aria-label="Room code"
-                className="font-mono min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#0B1120]/85 px-3.5 py-2.5 text-sm uppercase tracking-widest text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="font-mono min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#0B1120]/85 px-3.5 py-2.5 text-base sm:text-sm uppercase tracking-widest text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
               />
               <button
                 type="submit"
@@ -151,94 +173,231 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Franchise Crest Strip */}
-      <section aria-label="IPL Franchises" className="mt-6 flex items-center gap-3 overflow-x-auto no-scrollbar pb-1 sm:justify-between">
+      {/* Franchise Crest Strip (clean open row, tap any franchise to host) */}
+      <section aria-label="IPL Franchises" className="mt-6 flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-white/[0.07] pb-4 sm:justify-between">
         {(['CSK', 'MI', 'RCB', 'KKR', 'SRH', 'RR', 'DC', 'PBKS', 'GT', 'LSG'] as const).map((code) => (
-          <div
+          <button
             key={code}
-            className="flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.06] bg-[#111A2E]/70 px-2.5 py-1.5"
+            type="button"
+            onClick={() => onOpenCreate(selectedFormat)}
+            className="cursor-pointer group flex shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.05] active:scale-95"
           >
             <TeamCrest teamCode={code} size="xs" />
-            <span className="font-mono text-xs font-semibold text-[#CBD5E1]">{code}</span>
-          </div>
+            <span className="font-mono text-xs font-semibold text-[#94A3B8] transition-colors group-hover:text-[#F8FAFC]">
+              {code}
+            </span>
+          </button>
         ))}
       </section>
 
-      {/* Auction Formats */}
-      <section className="mt-14">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      {/* Auction Formats — Interactive Ledger + Live Spotlight */}
+      <section className="mt-12">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="font-display text-3xl font-bold tracking-wide text-[#F8FAFC]">
-              Auction Formats
+            <h2 className="font-display text-3xl font-bold tracking-wide text-[#F8FAFC] sm:text-4xl">
+              Pick Your Format
             </h2>
             <p className="mt-1 text-sm text-[#94A3B8]">
-              Pick the purse depth and player pool size for your table.
+              Tap any format to inspect purse depth, squad rules, and headline players.
             </p>
           </div>
         </div>
 
-        <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {[
+        {(() => {
+          const formats: {
+            format: AuctionFormat;
+            index: string;
+            title: string;
+            count: string;
+            unit: string;
+            purse: string;
+            squad: string;
+            duration: string;
+            desc: string;
+            stars: string;
+            action: string;
+          }[] = [
             {
-              format: 'EXPRESS' as AuctionFormat,
-              title: 'Express 36',
-              meta: '36 Players · ₹85 Cr Purse · 6–12 Squad',
-              desc: 'High-tempo draft featuring marquee icons and proven match-winners. Finishes in about 10 minutes.',
-              action: 'Start Express',
-            },
-            {
-              format: 'MINI' as AuctionFormat,
-              title: 'Mini Auction',
-              meta: '52 Players · ₹55 Cr Purse · 6–14 Squad',
-              desc: 'Tighter budgets demand disciplined bidding wars and clever value buys before the accelerated round.',
-              action: 'Start Mini',
-            },
-            {
-              format: 'MEGA' as AuctionFormat,
+              format: 'MEGA',
+              index: '01',
               title: 'Mega Auction',
-              meta: `${IPL_PLAYERS.length} Players · ₹120 Cr Purse · 10–18 Squad`,
+              count: `${IPL_PLAYERS.length}`,
+              unit: 'players',
+              purse: '₹120 Cr',
+              squad: 'Optional 18-min DQ',
+              duration: '~50 min',
               desc: 'Complete 7-set franchise rebuild with optional retentions, RTM cards, live trades, and post-auction season sim.',
-              action: 'Start Mega',
+              stars: 'Kohli · Bumrah · Rohit · Rashid · Hardik · Cummins',
+              action: 'Host Mega Auction',
             },
             {
-              format: 'LEGENDS' as AuctionFormat,
+              format: 'EXPRESS',
+              index: '02',
+              title: 'Express 80',
+              count: '80',
+              unit: 'players',
+              purse: '₹85 Cr',
+              squad: '6–12 squad',
+              duration: '~15 min',
+              desc: 'High-tempo draft featuring marquee icons and proven match-winners. Built for fast, competitive rooms.',
+              stars: 'Suryakumar · Klaasen · Gill · Starc · Russell · Boult',
+              action: 'Host Express 80',
+            },
+            {
+              format: 'MINI',
+              index: '03',
+              title: 'Mini Auction',
+              count: '120',
+              unit: 'players',
+              purse: '₹55 Cr',
+              squad: '6–14 squad',
+              duration: '~22 min',
+              desc: 'Tighter budgets demand disciplined bidding wars and clever value buys before the accelerated round.',
+              stars: 'Pant · Shreyas · Arshdeep · Chahal · Buttler · Pooran',
+              action: 'Host Mini Auction',
+            },
+            {
+              format: 'LEGENDS',
+              index: '04',
               title: 'All-Time Legends',
-              meta: '40 Icons · ₹120 Cr Purse · Vintage + Modern',
-              desc: 'Draft ABD, Gayle, Raina, Steyn, Malinga, Pollard, and Yuvraj alongside modern-day superstars.',
-              action: 'Start Legends',
+              count: '80',
+              unit: 'icons',
+              purse: '₹120 Cr',
+              squad: 'Vintage + Modern',
+              duration: '~18 min',
+              desc: 'Draft Lara, Ponting, Akram, Murali, ABD, Gayle, Raina, and Malinga alongside modern-day superstars.',
+              stars: 'Sachin · Warne · ABD · Gayle · Malinga · Lara',
+              action: 'Host Legends Draft',
             },
             {
-              format: 'WPL' as AuctionFormat,
+              format: 'WPL',
+              index: '05',
               title: 'WPL Stars',
-              meta: '32 Stars · ₹85 Cr Purse · Mixed Showcase',
-              desc: 'Build around Mandhana, Perry, Harmanpreet, Healy, Kerr, and Sciver-Brunt in a fast women’s marquee pool.',
-              action: 'Start WPL',
+              count: '64',
+              unit: 'stars',
+              purse: '₹85 Cr',
+              squad: 'Mixed showcase',
+              duration: '~14 min',
+              desc: 'Build around Mandhana, Perry, Mooney, Harmanpreet, Devine, Kerr, and Sciver-Brunt in an expanded showcase pool.',
+              stars: 'Mandhana · Perry · Harmanpreet · Mooney · Kerr · Nat Sciver',
+              action: 'Host WPL Showcase',
             },
-          ].map((card) => (
-            <div
-              key={card.format}
-              className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#111A2E] p-6 transition-colors hover:border-white/[0.16]"
-            >
-              <div>
-                <div className="text-xs font-medium text-[#94A3B8]">{card.meta}</div>
-                <h3 className="font-display mt-2 text-2xl font-bold tracking-wide text-[#F8FAFC]">
-                  {card.title}
-                </h3>
-                <p className="mt-2.5 text-sm leading-relaxed text-[#CBD5E1]">{card.desc}</p>
+          ];
+          const active = formats.find((f) => f.format === selectedFormat) ?? formats[0];
+
+          return (
+            <div className="mt-6 grid gap-8 lg:grid-cols-12 lg:items-start">
+              {/* Interactive Format Ledger */}
+              <div className="divide-y divide-white/[0.08] border-y border-white/[0.08] lg:col-span-7">
+                {formats.map((item) => {
+                  const isActive = item.format === selectedFormat;
+                  return (
+                    <button
+                      key={item.format}
+                      type="button"
+                      onClick={() => setSelectedFormat(item.format)}
+                      className={`cursor-pointer group flex w-full items-center gap-4 px-2 py-4 text-left transition-colors sm:px-3 ${
+                        isActive ? 'bg-white/[0.04]' : 'hover:bg-white/[0.025]'
+                      }`}
+                    >
+                      <span
+                        className={`font-mono text-xs tabular-nums transition-colors ${
+                          isActive ? 'font-bold text-[#F59E0B]' : 'text-[#64748B]'
+                        }`}
+                      >
+                        {item.index}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2.5">
+                          <span
+                            className={`font-display text-2xl font-bold tracking-wide transition-colors ${
+                              isActive ? 'text-[#F8FAFC]' : 'text-[#CBD5E1] group-hover:text-white'
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                          <span className="font-mono text-xs tabular-nums text-[#94A3B8]">
+                            {item.purse} · {item.duration}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-[#64748B] sm:text-[13px]">
+                          {item.squad}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div
+                          className={`font-display tabular-nums text-2xl font-bold leading-none transition-colors sm:text-3xl ${
+                            isActive ? 'text-[#F59E0B]' : 'text-[#94A3B8]'
+                          }`}
+                        >
+                          {item.count}
+                        </div>
+                        <div className="font-mono text-[10px] text-[#64748B]">{item.unit}</div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="mt-6 flex items-center gap-3 pt-4 border-t border-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => onOpenCreate(card.format)}
-                  className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-[#F59E0B] transition-colors hover:text-[#FBBF24]"
-                >
-                  {card.action}
-                  <ArrowRight className="h-4 w-4" />
-                </button>
+
+              {/* Dynamic Spotlight Preview Panel */}
+              <div className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-br from-[#121D33] via-[#0E1627] to-[#0A101D] p-6 sm:p-7 lg:col-span-5">
+                <div className="flex items-baseline justify-between gap-2 border-b border-white/[0.08] pb-4">
+                  <span className="font-mono text-xs font-medium text-[#F59E0B]">
+                    {active.index}. {active.title}
+                  </span>
+                  <span className="font-mono text-xs tabular-nums text-[#94A3B8]">
+                    {active.duration}
+                  </span>
+                </div>
+
+                <div className="mt-5 flex items-baseline gap-3">
+                  <span className="font-display tabular-nums text-6xl font-bold leading-none text-[#F8FAFC]">
+                    {active.count}
+                  </span>
+                  <div className="text-sm text-[#94A3B8]">
+                    <div className="font-semibold text-[#F8FAFC]">{active.unit} in pool</div>
+                    <div className="font-mono text-xs text-[#F59E0B]">{active.purse} purse</div>
+                  </div>
+                </div>
+
+                <p className="mt-4 text-sm leading-relaxed text-[#CBD5E1]">{active.desc}</p>
+
+                <div className="mt-5 border-t border-white/[0.08] pt-4">
+                  <div className="text-[11px] font-semibold text-[#64748B]">Headline names</div>
+                  <div className="mt-1 text-xs leading-relaxed text-[#CBD5E1]">{active.stars}</div>
+                </div>
+
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => onOpenCreate(active.format)}
+                    className="cursor-pointer inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#F59E0B] px-5 text-sm font-bold text-[#080E1A] transition-colors hover:bg-[#FBBF24] active:scale-[0.98]"
+                  >
+                    {active.action}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={startingSolo}
+                    onClick={async () => {
+                      setStartingSolo(true);
+                      try {
+                        await onQuickPlaySolo(active.format);
+                      } finally {
+                        setStartingSolo(false);
+                      }
+                    }}
+                    className="cursor-pointer inline-flex min-h-[46px] items-center justify-center whitespace-nowrap rounded-xl border border-white/[0.16] px-4 text-sm font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B]/60 hover:text-[#F59E0B] disabled:opacity-60"
+                  >
+                    Solo vs AI
+                  </button>
+                </div>
               </div>
             </div>
-          ))}
-        </div>
+          );
+        })()}
       </section>
 
       {/* Feature Split: Live Auction Room + Mini-Games */}

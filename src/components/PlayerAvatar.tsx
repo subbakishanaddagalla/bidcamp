@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { PLAYER_MAP } from '../data/players.ts';
+import { FRANCHISE_MAP } from '../data/teams.ts';
 import type { PlayerRole } from '../shared/types.ts';
 
 interface PlayerAvatarProps {
@@ -15,6 +16,13 @@ const ROLE_RING: Record<PlayerRole, string> = {
   BOWL: 'from-[#3B1D38] to-[#0F172A] border-[#F472B6]/35',
   AR: 'from-[#1B3A2F] to-[#0F172A] border-[#34D399]/35',
   WK: 'from-[#3E2C12] to-[#0F172A] border-[#F59E0B]/45',
+};
+
+const ROLE_BADGE_COLORS: Record<PlayerRole, string> = {
+  BAT: '#38BDF8',
+  BOWL: '#F472B6',
+  AR: '#34D399',
+  WK: '#FBBF24',
 };
 
 const SIZE_CLASSES: Record<NonNullable<PlayerAvatarProps['size']>, { box: string; text: string }> = {
@@ -56,6 +64,15 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   const player = PLAYER_MAP[playerId];
   const displayName = name || player?.name || 'Player';
   const displayRole: PlayerRole = role || player?.role || 'BAT';
+  const lastFranchiseCode = player?.franchises?.[player.franchises.length - 1];
+  const franchise = lastFranchiseCode ? FRANCHISE_MAP[lastFranchiseCode] : undefined;
+  const primaryHex = franchise?.primaryColor || ROLE_BADGE_COLORS[displayRole];
+  const accentHex = franchise?.accentColor || '#F8FAFC';
+  const showCardDetails = size === 'md' || size === 'lg' || size === 'xl';
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const bgGradId = `pav-bg-${uid}`;
+  const jerseyGradId = `pav-jr-${uid}`;
+
   const [failed, setFailed] = useState(() => isRecentlyFailed(playerId));
   const [loaded, setLoaded] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -94,7 +111,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 
   const handleError = () => {
     if (retryCount < 1) {
-      // Retry once after a brief pause in case the server hit a transient upstream limit
       retryTimerRef.current = window.setTimeout(() => {
         setRetryCount((c) => c + 1);
       }, 1200);
@@ -104,20 +120,98 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     setFailed(true);
   };
 
+  const initials = getInitials(displayName);
+  const showFallback = !(loaded && !failed);
+
   return (
     <div
       className={`${dims.box} ${className} relative inline-flex shrink-0 items-center justify-center overflow-hidden border bg-gradient-to-br ${gradient} select-none shadow-sm`}
       title={displayName}
     >
-      {/* Styled monogram fallback (always present underneath for zero flicker) */}
-      <span
-        className={`font-display ${dims.text} font-bold tracking-wider text-[#E2E8F0] transition-opacity duration-200 ${
-          loaded && !failed ? 'opacity-0' : 'opacity-100'
+      {/* Franchise-styled cricket player silhouette portrait fallback (never a bare empty circle) */}
+      <div
+        className={`absolute inset-0 flex items-center justify-center transition-opacity duration-200 ${
+          showFallback ? 'opacity-100' : 'opacity-0'
         }`}
-        aria-hidden={loaded && !failed}
+        aria-hidden={!showFallback}
       >
-        {getInitials(displayName)}
-      </span>
+        <svg
+          viewBox="0 0 100 100"
+          className="h-full w-full"
+          preserveAspectRatio="xMidYMid slice"
+          role="presentation"
+        >
+          <defs>
+            <linearGradient id={bgGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={primaryHex} stopOpacity="0.42" />
+              <stop offset="55%" stopColor="#0F172A" stopOpacity="0.92" />
+              <stop offset="100%" stopColor="#080E1A" stopOpacity="1" />
+            </linearGradient>
+            <linearGradient id={jerseyGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={primaryHex} stopOpacity="0.95" />
+              <stop offset="100%" stopColor={primaryHex} stopOpacity="0.55" />
+            </linearGradient>
+          </defs>
+
+          <rect width="100" height="100" fill={`url(#${bgGradId})`} />
+
+          {/* Subtle stadium spotlight arc */}
+          <circle cx="50" cy="30" r="32" fill={accentHex} fillOpacity="0.11" />
+
+          {/* Cricketer shoulders & collared jersey silhouette */}
+          <path
+            d="M14 102 C16 79 29 69 40 66 L50 74 L60 66 C71 69 84 79 86 102 Z"
+            fill={`url(#${jerseyGradId})`}
+          />
+          {/* Jersey collar V-trim */}
+          <path
+            d="M39 66 L50 77 L61 66 L57 62 L50 70 L43 62 Z"
+            fill={accentHex}
+            fillOpacity="0.88"
+          />
+          {/* Subtle shoulder stripe */}
+          <path
+            d="M23 79 Q31 73 40 70 L39 74 Q32 76 26 82 Z"
+            fill={accentHex}
+            fillOpacity="0.45"
+          />
+          <path
+            d="M77 79 Q69 73 60 70 L61 74 Q68 76 74 82 Z"
+            fill={accentHex}
+            fillOpacity="0.45"
+          />
+
+          {/* Neck */}
+          <rect x="44" y="54" width="12" height="13" rx="4" fill="#CBD5E1" fillOpacity="0.28" />
+
+          {/* Head silhouette */}
+          <ellipse cx="50" cy="39" rx="16.5" ry="19" fill="#E2E8F0" fillOpacity="0.22" />
+          <ellipse cx="50" cy="39" rx="16.5" ry="19" fill={primaryHex} fillOpacity="0.15" />
+
+          {/* Player monogram cleanly positioned on jersey chest */}
+          <text
+            x="50"
+            y={showCardDetails ? '91' : '58'}
+            textAnchor="middle"
+            fill="#F8FAFC"
+            fontFamily="Barlow Condensed, system-ui, sans-serif"
+            fontWeight="700"
+            fontSize={showCardDetails ? '17' : '34'}
+            letterSpacing="1"
+          >
+            {initials}
+          </text>
+        </svg>
+
+        {showCardDetails && (
+          <span
+            className="absolute right-1.5 top-1.5 rounded bg-[#080E1A]/80 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider"
+            style={{ color: ROLE_BADGE_COLORS[displayRole] }}
+          >
+            {displayRole}
+          </span>
+        )}
+      </div>
 
       {!failed && (
         <img

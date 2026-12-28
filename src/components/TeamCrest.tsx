@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import type { TeamCode } from '../shared/types.ts';
 
@@ -15,6 +15,10 @@ interface TeamCrestProps {
 export const TeamCrest: React.FC<TeamCrestProps> = ({ teamCode, size = 'md', className = '' }) => {
   const f = FRANCHISE_MAP[teamCode];
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [teamCode]);
 
   const dims =
     size === 'xs'
