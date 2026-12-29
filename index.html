@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -18,11 +18,25 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('bidcamp_theme_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && parsed.theme ? parsed.theme : 'daylight';
+          var allowed = ['daylight', 'night', 'sunset', 'heritage'];
+          if (allowed.indexOf(theme) === -1) theme = 'daylight';
+          document.documentElement.dataset.theme = theme;
+          if (parsed && parsed.pitchPattern) document.documentElement.dataset.pitch = 'on';
+          if (theme === 'night') document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#0B1120] text-[#F8FAFC] antialiased selection:bg-[#F59E0B]/30 selection:text-white">
+  <body class="bg-canvas text-ink antialiased selection:bg-accent/20 selection:text-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

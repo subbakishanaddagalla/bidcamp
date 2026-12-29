@@ -189,28 +189,28 @@ const SwitchRow: React.FC<SwitchRowProps> = ({
     aria-checked={checked}
     disabled={disabled}
     onClick={onToggle}
-    className={`group flex w-full items-center justify-between gap-4 py-3.5 text-left transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-      disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:opacity-95'
+    className={`group flex w-full items-center justify-between gap-4 py-3.5 text-left transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer hover:opacity-95'
     }`}
   >
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="text-[14px] font-semibold text-[#F8FAFC]">{title}</span>
+        <span className="text-[14px] font-semibold text-ink">{title}</span>
         <span
-          className="font-mono text-[11px] font-medium"
-          style={{ color: checked && !disabled ? accentHex : '#64748B' }}
+          className="font-mono text-[11px] font-semibold"
+          style={{ color: checked && !disabled ? accentHex : '#5A635F' }}
         >
           {stateLabel}
         </span>
       </div>
-      <p className="mt-0.5 text-[12px] leading-snug text-[#94A3B8]">{description}</p>
+      <p className="mt-0.5 text-[12px] leading-snug text-muted">{description}</p>
     </div>
 
     <span
       className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors"
       style={{
-        backgroundColor: checked && !disabled ? accentHex : 'rgba(255,255,255,0.06)',
-        borderColor: checked && !disabled ? accentHex : 'rgba(255,255,255,0.16)',
+        backgroundColor: checked && !disabled ? accentHex : '#EAE8E0',
+        borderColor: checked && !disabled ? accentHex : '#D4D0C5',
       }}
       aria-hidden="true"
     >
@@ -219,7 +219,7 @@ const SwitchRow: React.FC<SwitchRowProps> = ({
           checked && !disabled ? 'translate-x-6' : 'translate-x-0.5'
         }`}
         style={{
-          backgroundColor: checked && !disabled ? getContrastInk(accentHex) : '#94A3B8',
+          backgroundColor: checked && !disabled ? getContrastInk(accentHex) : '#FFFFFF',
         }}
       />
     </span>
@@ -285,8 +285,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const availableTeams = DEFAULT_TEAM_ORDER.slice(0, teamCount);
   const activeTeam: TeamCode = availableTeams.includes(teamCode) ? teamCode : availableTeams[0];
   const activeFranchise = FRANCHISE_MAP[activeTeam];
-  const accentHex = activeFranchise.primaryColor;
-  const accentInk = getContrastInk(accentHex);
+  const rawAccentHex = activeFranchise.primaryColor;
+  // Ensure bright franchise colors stay crisp and readable on daylight white surfaces
+  const accentHex = rawAccentHex.toUpperCase() === '#F9CD05' || rawAccentHex.toUpperCase() === '#FFCB05' ? '#9A7200' : rawAccentHex;
+  const accentFill = rawAccentHex;
+  const accentInk = getContrastInk(accentFill);
   const isIplFormat = format !== 'LEGENDS' && format !== 'WPL';
   const activeFormatMeta = FORMAT_DETAILS.find((f) => f.id === format) ?? FORMAT_DETAILS[0];
   const stepIndex = STEPS.findIndex((s) => s.id === step);
@@ -379,7 +382,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#121816]/55 p-0 sm:items-center sm:p-5 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-room-title"
@@ -387,27 +390,27 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-sheet-up relative flex max-h-[93dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[24px] bg-[#0B111E] shadow-[0_24px_80px_rgba(0,0,0,0.75)] sm:rounded-[20px]">
-        {/* Subtle franchise-tinted ambient wash across the top stage */}
+      <div className="animate-sheet-up relative flex max-h-[93dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[24px] bg-surface shadow-[0_24px_64px_rgba(18,24,22,0.22)] sm:rounded-[20px]">
+        {/* Subtle franchise-tinted top wash */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-52 transition-colors duration-300"
+          className="pointer-events-none absolute inset-x-0 top-0 h-44 transition-colors duration-300"
           style={{
-            background: `radial-gradient(ellipse 95% 80% at 22% -10%, ${hexToRgba(accentHex, 0.28)}, transparent 70%), linear-gradient(180deg, ${hexToRgba(accentHex, 0.08)} 0%, transparent 100%)`,
+            background: `linear-gradient(180deg, ${hexToRgba(accentFill, 0.12)} 0%, transparent 100%)`,
           }}
         />
 
         {/* Sheet Grabber + Title Row */}
         <div className="relative z-10 shrink-0 px-4 pt-2.5 sm:px-7 sm:pt-5">
-          <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/[0.2] sm:hidden" />
+          <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-input-line sm:hidden" />
 
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="create-room-title"
-                className="font-display text-[26px] font-bold leading-none tracking-wide text-[#F8FAFC] sm:text-[32px]"
+                className="font-display text-[26px] font-bold leading-none tracking-wide text-ink sm:text-[32px]"
               >
-                Host Auction Table
+                Host Auction Room
               </h2>
             </div>
 
@@ -415,36 +418,29 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close dialog"
-              className="cursor-pointer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="cursor-pointer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Live Perforated Match-Day Auction Pass (updates dynamically with every choice!) */}
-          <div
-            className="relative mt-3.5 overflow-hidden rounded-xl border border-white/[0.12] bg-[#080D17]/80 backdrop-blur-sm transition-colors duration-300"
-            style={{
-              boxShadow: `inset 0 1px 0 ${hexToRgba(accentHex, 0.35)}`,
-            }}
-          >
-            {/* Ticket notch cutouts */}
+          {/* Live Perforated Match-Day Auction Pass */}
+          <div className="relative mt-3.5 overflow-hidden rounded-xl border border-line bg-canvas transition-colors duration-300">
             <span
               aria-hidden="true"
-              className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-[#0B111E] border-r border-white/[0.12]"
+              className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-r border-line bg-surface"
             />
             <span
               aria-hidden="true"
-              className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-[#0B111E] border-l border-white/[0.12]"
+              className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-l border-line bg-surface"
             />
 
             <div className="flex items-stretch">
-              {/* Left Stub: Franchise Seat */}
               <button
                 type="button"
                 onClick={() => goToStep('table')}
                 title="Change franchise seat"
-                className="cursor-pointer flex shrink-0 flex-col items-center justify-center gap-1 border-r border-dashed border-white/[0.16] px-4 py-3 transition-colors hover:bg-white/[0.04] sm:px-5"
+                className="cursor-pointer flex shrink-0 flex-col items-center justify-center gap-1 border-r border-dashed border-input-line px-4 py-3 transition-colors hover:bg-subtle/60 sm:px-5"
               >
                 <div key={activeTeam} className="animate-seat-pop">
                   <TeamCrest teamCode={activeTeam} size="sm" />
@@ -457,13 +453,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 </span>
               </button>
 
-              {/* Right Ticket Body: Live Room Summary */}
               <div className="min-w-0 flex-1 px-4 py-2.5 sm:px-5 sm:py-3">
-                <div className="truncate font-display text-[20px] font-bold leading-tight tracking-wide text-[#F8FAFC] sm:text-[22px]">
+                <div className="truncate font-display text-[20px] font-bold leading-tight tracking-wide text-ink sm:text-[22px]">
                   {roomName.trim() || 'Untitled Auction'}
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#94A3B8] sm:text-xs">
-                  <span className="font-medium text-[#CBD5E1]">{activeFormatMeta.title}</span>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted sm:text-xs">
+                  <span className="font-semibold text-ink">{activeFormatMeta.title}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">{activeFormatMeta.purse}</span>
                   <span aria-hidden="true">·</span>
@@ -471,7 +466,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">{timerSeconds}s</span>
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-[#64748B]">
+                <div className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted">
                   <MapPin className="h-3 w-3 shrink-0" style={{ color: accentHex }} />
                   <span className="truncate">{activeFranchise.homeGround}</span>
                   <span aria-hidden="true">·</span>
@@ -482,7 +477,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           </div>
 
           {/* 3-Step Direct-Jump Progress Rail */}
-          <div className="mt-3.5 grid grid-cols-3 border-b border-white/[0.08]">
+          <div className="mt-3.5 grid grid-cols-3 border-b border-subtle">
             {STEPS.map((s) => {
               const active = step === s.id;
               const visited = STEPS.findIndex((x) => x.id === s.id) < stepIndex;
@@ -491,8 +486,8 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   key={s.id}
                   type="button"
                   onClick={() => goToStep(s.id)}
-                  className={`cursor-pointer relative flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 sm:text-sm ${
-                    active ? 'text-[#F8FAFC]' : visited ? 'text-[#CBD5E1]' : 'text-[#64748B] hover:text-[#94A3B8]'
+                  className={`cursor-pointer relative flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:text-sm ${
+                    active ? 'text-ink' : visited ? 'text-ink-soft' : 'text-muted hover:text-ink'
                   }`}
                 >
                   <span
@@ -506,7 +501,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     aria-hidden="true"
                     className="absolute inset-x-0 bottom-0 h-[2px] transition-all duration-200"
                     style={{
-                      backgroundColor: active ? accentHex : 'transparent',
+                      backgroundColor: active ? accentFill : 'transparent',
                       opacity: active ? 1 : 0,
                     }}
                   />
@@ -525,8 +520,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 key="step-format"
                 className={stepDir === 'right' ? 'animate-step-right' : 'animate-step-left'}
               >
-                {/* Editorial Draft Format Strips (zero box-soup, huge tabular numbers!) */}
-                <div className="divide-y divide-white/[0.07] sm:grid sm:grid-cols-2 sm:gap-x-6 sm:divide-y-0">
+                <div className="divide-y divide-subtle sm:grid sm:grid-cols-2 sm:gap-x-6 sm:divide-y-0">
                   {FORMAT_DETAILS.map((item) => {
                     const selected = format === item.id;
                     return (
@@ -534,48 +528,45 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleFormatChange(item.id)}
-                        className={`cursor-pointer group relative flex w-full items-center gap-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 sm:border-b sm:border-white/[0.07] sm:py-3.5 ${
+                        className={`cursor-pointer group relative flex w-full items-center gap-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:border-b sm:border-subtle sm:py-3.5 ${
                           item.flagship ? 'sm:col-span-2' : ''
                         }`}
                       >
-                        {/* Bold Draft Number Column */}
                         <div className="flex w-14 shrink-0 flex-col items-end pr-1 sm:w-16">
                           <span
                             className="font-display tabular-nums text-[30px] font-bold leading-none transition-colors sm:text-[34px]"
-                            style={{ color: selected ? accentHex : '#E2E8F0' }}
+                            style={{ color: selected ? accentHex : '#121816' }}
                           >
                             {item.count}
                           </span>
-                          <span className="font-mono text-[10px] leading-tight text-[#64748B]">
+                          <span className="font-mono text-[10px] leading-tight text-muted">
                             {item.unit}
                           </span>
                         </div>
 
-                        {/* Format Details */}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2">
                             <span
                               className={`text-[15px] font-bold transition-colors sm:text-base ${
-                                selected ? 'text-white' : 'text-[#CBD5E1] group-hover:text-white'
+                                selected ? 'text-ink' : 'text-ink-soft group-hover:text-ink'
                               }`}
                             >
                               {item.title}
                             </span>
-                            <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+                            <span className="font-mono text-[11px] tabular-nums text-muted">
                               {item.purse} · {item.duration}
                             </span>
                           </div>
-                          <p className="mt-0.5 truncate text-[12px] text-[#64748B] sm:whitespace-normal">
+                          <p className="mt-0.5 truncate text-[12px] text-muted sm:whitespace-normal">
                             {item.tagline}
                           </p>
                         </div>
 
-                        {/* Clean Check Indicator */}
                         <span
                           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-all duration-150"
                           style={{
-                            borderColor: selected ? accentHex : 'rgba(255,255,255,0.16)',
-                            backgroundColor: selected ? accentHex : 'transparent',
+                            borderColor: selected ? accentFill : '#D4D0C5',
+                            backgroundColor: selected ? accentFill : 'transparent',
                             color: selected ? accentInk : 'transparent',
                           }}
                           aria-hidden="true"
@@ -587,11 +578,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   })}
                 </div>
 
-                {/* Room Name & Manager Name (clean open inputs with Dice shuffle!) */}
-                <div className="mt-5 grid gap-4 border-t border-white/[0.08] pt-5 sm:grid-cols-2">
+                <div className="mt-5 grid gap-4 border-t border-subtle pt-5 sm:grid-cols-2">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="room-name" className="text-xs font-semibold text-[#94A3B8]">
+                      <label htmlFor="room-name" className="text-xs font-semibold text-ink">
                         Room name
                       </label>
                       <button
@@ -611,11 +601,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       value={roomName}
                       onChange={(e) => setRoomName(e.target.value)}
                       placeholder="e.g. Wankhede Final Call"
-                      className="mt-1.5 min-h-[44px] w-full border-b-2 border-white/[0.16] bg-white/[0.03] px-3 py-2 text-base font-medium text-white placeholder-[#64748B] rounded-t-lg transition-colors focus:border-white/70 focus:outline-none sm:text-sm"
+                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-input-line bg-surface px-3 py-2 text-base font-medium text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none sm:text-sm"
                     />
                   </div>
                   <div>
-                    <label htmlFor="manager-name" className="block text-xs font-semibold text-[#94A3B8]">
+                    <label htmlFor="manager-name" className="block text-xs font-semibold text-ink">
                       Your name (manager)
                     </label>
                     <input
@@ -625,7 +615,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="e.g. Arjun"
-                      className="mt-1.5 min-h-[44px] w-full border-b-2 border-white/[0.16] bg-white/[0.03] px-3 py-2 text-base font-medium text-white placeholder-[#64748B] rounded-t-lg transition-colors focus:border-white/70 focus:outline-none sm:text-sm"
+                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-input-line bg-surface px-3 py-2 text-base font-medium text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none sm:text-sm"
                     />
                   </div>
                 </div>
@@ -638,15 +628,14 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 key="step-table"
                 className={stepDir === 'right' ? 'animate-step-right' : 'animate-step-left'}
               >
-                {/* Table Size Selector */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-semibold text-[#CBD5E1]">Tap a seat to claim it</div>
-                    <div className="text-[11px] text-[#64748B]">
+                    <div className="text-xs font-semibold text-ink">Tap a seat to claim it</div>
+                    <div className="text-[11px] text-muted">
                       {availableTeams.length} franchises around the table
                     </div>
                   </div>
-                  <div className="inline-flex items-center gap-0.5 border-b border-white/[0.12] pb-0.5">
+                  <div className="inline-flex items-center gap-0.5 rounded-lg bg-subtle p-0.5">
                     {[4, 6, 8, 10].map((count) => {
                       const active = teamCount === count;
                       return (
@@ -654,10 +643,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           key={count}
                           type="button"
                           onClick={() => setTeamCount(count)}
-                          className={`cursor-pointer min-h-[40px] min-w-[40px] rounded-lg px-2.5 font-mono text-xs font-bold tabular-nums transition-colors ${
-                            active ? 'text-[#080D17]' : 'text-[#94A3B8] hover:text-white'
+                          className={`cursor-pointer min-h-[38px] min-w-[38px] rounded-md px-2.5 font-mono text-xs font-bold tabular-nums transition-colors ${
+                            active ? '' : 'text-muted hover:text-ink'
                           }`}
-                          style={active ? { backgroundColor: accentHex, color: accentInk } : undefined}
+                          style={active ? { backgroundColor: accentFill, color: accentInk } : undefined}
                         >
                           {count}
                         </button>
@@ -668,36 +657,32 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
                 {/* Live Interactive Oval Auction Table */}
                 <div className="relative mx-auto mt-3 h-[268px] w-full max-w-[440px] select-none sm:h-[296px]">
-                  {/* Outer Table Ring */}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-x-[10%] inset-y-[12%] rounded-full border border-white/[0.1] transition-colors duration-300"
+                    className="absolute inset-x-[10%] inset-y-[12%] rounded-full border border-input-line transition-colors duration-300"
                     style={{
-                      background: `radial-gradient(ellipse at center, ${hexToRgba(accentHex, 0.14)} 0%, rgba(15,24,42,0.85) 68%, rgba(8,13,23,0.9) 100%)`,
+                      background: `radial-gradient(ellipse at center, ${hexToRgba(accentFill, 0.14)} 0%, #F4F3EE 68%, #EAE8E0 100%)`,
                     }}
                   />
-                  {/* Inner Pitch/Stage Dashed Ring */}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-x-[23%] inset-y-[25%] rounded-full border border-dashed border-white/[0.14]"
+                    className="absolute inset-x-[23%] inset-y-[25%] rounded-full border border-dashed border-input-line"
                   />
 
-                  {/* Center Gavel Hub showing claimed franchise */}
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-16 text-center">
                     <Gavel className="mb-1 h-4 w-4 transition-colors duration-300" style={{ color: accentHex }} />
                     <div
                       key={activeTeam}
-                      className="animate-seat-pop font-display text-[22px] font-bold leading-none tracking-wide text-white sm:text-[26px]"
+                      className="animate-seat-pop font-display text-[22px] font-bold leading-none tracking-wide text-ink sm:text-[26px]"
                     >
                       {activeFranchise.shortName}
                     </div>
-                    <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-[#94A3B8]">
+                    <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-muted">
                       <Trophy className="h-3 w-3 shrink-0" style={{ color: accentHex }} />
                       <span className="truncate">{titleText}</span>
                     </div>
                   </div>
 
-                  {/* Interactive Franchise Seats around the Oval */}
                   {seatPositions.map(({ code, x, y }) => {
                     const franchise = FRANCHISE_MAP[code];
                     const selected = activeTeam === code;
@@ -711,20 +696,17 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         style={{
                           left: `${x}%`,
                           top: `${y}%`,
-                          borderColor: selected ? franchise.primaryColor : 'rgba(255,255,255,0.14)',
+                          borderColor: selected ? franchise.primaryColor : '#D4D0C5',
                           boxShadow: selected
-                            ? `0 0 0 3px ${hexToRgba(franchise.primaryColor, 0.28)}, 0 6px 18px rgba(0,0,0,0.45)`
-                            : '0 4px 12px rgba(0,0,0,0.35)',
+                            ? `0 0 0 3px ${hexToRgba(franchise.primaryColor, 0.28)}, 0 6px 16px rgba(18,24,22,0.16)`
+                            : '0 2px 8px rgba(18,24,22,0.08)',
                         }}
-                        className={`cursor-pointer absolute flex h-[54px] w-[54px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 bg-[#0B1220] transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-[60px] sm:w-[60px] ${
+                        className={`cursor-pointer absolute flex h-[54px] w-[54px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 bg-surface transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-[60px] sm:w-[60px] ${
                           selected ? 'z-20 scale-110' : 'z-10'
                         }`}
                       >
                         <TeamCrest teamCode={code} size="xs" className="!h-6 !w-6 !rounded-md sm:!h-7 sm:!w-7" />
-                        <span
-                          className="mt-0.5 font-mono text-[9px] font-bold leading-none sm:text-[10px]"
-                          style={{ color: selected ? franchise.primaryColor : '#CBD5E1' }}
-                        >
+                        <span className="mt-0.5 font-mono text-[9px] font-bold leading-none text-ink sm:text-[10px]">
                           {franchise.code}
                         </span>
                       </button>
@@ -732,18 +714,16 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   })}
                 </div>
 
-                {/* Full name confirmation line */}
-                <p className="mt-1 text-center text-xs text-[#94A3B8]">
+                <p className="mt-1 text-center text-xs text-muted">
                   Playing as{' '}
-                  <strong className="font-semibold text-white">{activeFranchise.name}</strong>
+                  <strong className="font-semibold text-ink">{activeFranchise.name}</strong>
                   {' · '}
                   {activeFranchise.homeGround}
                 </p>
 
-                {/* Opponents Mode + AI Pace (clean open segmented controls) */}
-                <div className="mt-5 grid gap-4 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
+                <div className="mt-5 grid gap-4 border-t border-subtle pt-4 sm:grid-cols-2">
                   <div>
-                    <span className="text-xs font-semibold text-[#94A3B8]">
+                    <span className="text-xs font-semibold text-ink">
                       Empty seats filled by
                     </span>
                     <div className="mt-2 grid grid-cols-2 gap-2">
@@ -751,12 +731,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         type="button"
                         disabled={isPublic}
                         onClick={() => setIncludeAiPlayers(true)}
-                        className={`cursor-pointer min-h-[44px] rounded-lg border text-xs font-bold transition-colors disabled:opacity-70 ${
-                          isPublic || includeAiPlayers ? '' : 'border-white/[0.12] text-[#94A3B8] hover:text-white'
+                        className={`cursor-pointer min-h-[44px] rounded-lg border text-xs font-semibold transition-colors disabled:opacity-70 ${
+                          isPublic || includeAiPlayers ? '' : 'border-input-line text-muted hover:text-ink'
                         }`}
                         style={
                           isPublic || includeAiPlayers
-                            ? { backgroundColor: accentHex, borderColor: accentHex, color: accentInk }
+                            ? { backgroundColor: accentFill, borderColor: accentFill, color: accentInk }
                             : undefined
                         }
                       >
@@ -766,12 +746,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         type="button"
                         disabled={isPublic}
                         onClick={() => setIncludeAiPlayers(false)}
-                        className={`cursor-pointer min-h-[44px] rounded-lg border text-xs font-bold transition-colors disabled:opacity-40 ${
-                          !isPublic && !includeAiPlayers ? '' : 'border-white/[0.12] text-[#94A3B8] hover:text-white'
+                        className={`cursor-pointer min-h-[44px] rounded-lg border text-xs font-semibold transition-colors disabled:opacity-40 ${
+                          !isPublic && !includeAiPlayers ? '' : 'border-input-line text-muted hover:text-ink'
                         }`}
                         style={
                           !isPublic && !includeAiPlayers
-                            ? { backgroundColor: accentHex, borderColor: accentHex, color: accentInk }
+                            ? { backgroundColor: accentFill, borderColor: accentFill, color: accentInk }
                             : undefined
                         }
                       >
@@ -781,7 +761,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   </div>
 
                   <div>
-                    <span className="text-xs font-semibold text-[#94A3B8]">AI bidding pace</span>
+                    <span className="text-xs font-semibold text-ink">AI bidding pace</span>
                     <div className="mt-2 grid grid-cols-3 gap-2">
                       {(
                         [
@@ -799,11 +779,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                             disabled={disabledPace}
                             onClick={() => setAiSpeed(pace.id)}
                             className={`cursor-pointer min-h-[44px] rounded-lg border text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-                              active ? '' : 'border-white/[0.12] text-[#94A3B8] hover:text-white'
+                              active ? '' : 'border-input-line text-muted hover:text-ink'
                             }`}
                             style={
                               active
-                                ? { backgroundColor: hexToRgba(accentHex, 0.2), borderColor: accentHex, color: '#F8FAFC' }
+                                ? { backgroundColor: hexToRgba(accentFill, 0.16), borderColor: accentFill, color: '#121816' }
                                 : undefined
                             }
                           >
@@ -823,10 +803,9 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 key="step-rules"
                 className={stepDir === 'right' ? 'animate-step-right' : 'animate-step-left'}
               >
-                {/* Tactile Bid Clock Selector (zero native dropdowns!) */}
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#94A3B8]">Bid clock per paddle</span>
+                    <span className="text-xs font-semibold text-ink">Bid clock per paddle</span>
                     <span className="font-mono text-xs font-semibold" style={{ color: accentHex }}>
                       {timerSeconds}s · {activeClock?.feel}
                     </span>
@@ -840,11 +819,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           type="button"
                           onClick={() => setTimerSeconds(opt.sec)}
                           className={`cursor-pointer flex min-h-[54px] flex-col items-center justify-center rounded-lg border transition-transform active:scale-95 ${
-                            active ? '' : 'border-white/[0.1] bg-white/[0.02] text-[#CBD5E1] hover:border-white/[0.24]'
+                            active ? '' : 'border-input-line bg-canvas text-ink hover:border-muted'
                           }`}
                           style={
                             active
-                              ? { backgroundColor: accentHex, borderColor: accentHex, color: accentInk }
+                              ? { backgroundColor: accentFill, borderColor: accentFill, color: accentInk }
                               : undefined
                           }
                         >
@@ -853,7 +832,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           </span>
                           <span
                             className="mt-0.5 text-[10px] font-medium"
-                            style={{ color: active ? accentInk : '#64748B', opacity: active ? 0.85 : 1 }}
+                            style={{ color: active ? accentInk : '#5A635F', opacity: active ? 0.85 : 1 }}
                           >
                             {opt.feel}
                           </span>
@@ -863,13 +842,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   </div>
                 </div>
 
-                {/* Open Hairline Switchboard */}
-                <div className="mt-4 divide-y divide-white/[0.07] border-t border-white/[0.08]">
+                <div className="mt-4 divide-y divide-subtle border-t border-subtle">
                   <SwitchRow
                     title="18-player minimum rule"
                     description="Disqualify any franchise finishing with fewer than 18 players."
                     checked={enforceMin18Rule}
-                    accentHex={accentHex}
+                    accentHex={accentFill}
                     stateLabel={enforceMin18Rule ? 'DQ under 18' : 'Relaxed'}
                     onToggle={() => setEnforceMin18Rule((v) => !v)}
                   />
@@ -882,7 +860,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     }
                     checked={isIplFormat && enableRtm}
                     disabled={!isIplFormat}
-                    accentHex={accentHex}
+                    accentHex={accentFill}
                     stateLabel={isIplFormat ? (enableRtm ? 'On' : 'Off') : 'IPL only'}
                     onToggle={() => setEnableRtm((v) => !v)}
                   />
@@ -895,15 +873,15 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     }
                     checked={isIplFormat && enableRetentions}
                     disabled={!isIplFormat}
-                    accentHex={accentHex}
+                    accentHex={accentFill}
                     stateLabel={isIplFormat ? (enableRetentions ? '2 stars/team' : 'Off') : 'IPL only'}
                     onToggle={() => setEnableRetentions((v) => !v)}
                   />
                   <SwitchRow
-                    title="List in Live Rooms"
-                    description="Make your table open for anyone browsing Live Rooms (includes AI seats)."
+                    title="List in Public Rooms"
+                    description="Open your room for anyone browsing Rooms (includes AI seats)."
                     checked={isPublic}
-                    accentHex={accentHex}
+                    accentHex={accentFill}
                     stateLabel={isPublic ? 'Public' : 'Invite code'}
                     onToggle={() => setIsPublic((v) => !v)}
                   />
@@ -911,46 +889,44 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     title="Start immediately"
                     description="Skip the lobby waiting room and drop lot 1 as soon as you enter."
                     checked={autoStart}
-                    accentHex={accentHex}
+                    accentHex={accentFill}
                     stateLabel={autoStart ? 'Instant' : 'Lobby first'}
                     onToggle={() => setAutoStart((v) => !v)}
                   />
                 </div>
 
-                {/* Expandable Custom Player Card Builder */}
-                <div className="mt-2 border-t border-white/[0.08] pt-2">
+                <div className="mt-2 border-t border-subtle pt-2">
                   <button
                     type="button"
                     onClick={() => setShowCustomForm((v) => !v)}
                     className="cursor-pointer flex min-h-[46px] w-full items-center justify-between text-left"
                   >
-                    <span className="text-sm font-semibold text-[#F8FAFC]">
+                    <span className="text-sm font-semibold text-ink">
                       Add custom players{' '}
-                      <span className="font-mono text-xs font-normal text-[#94A3B8]">
+                      <span className="font-mono text-xs font-normal text-muted">
                         {customPlayers.length > 0 ? `(${customPlayers.length}/20 added)` : 'optional'}
                       </span>
                     </span>
                     {showCustomForm ? (
-                      <ChevronUp className="h-4 w-4 text-[#94A3B8]" />
+                      <ChevronUp className="h-4 w-4 text-muted" />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
+                      <ChevronDown className="h-4 w-4 text-muted" />
                     )}
                   </button>
 
                   {showCustomForm && (
                     <div className="space-y-4 pb-2 pt-2">
-                      {/* Live Trading Card Preview */}
                       <div
-                        className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.12] px-4 py-3"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3"
                         style={{
-                          background: `linear-gradient(110deg, ${hexToRgba(accentHex, 0.2)} 0%, rgba(15,24,42,0.85) 60%)`,
+                          background: `linear-gradient(110deg, ${hexToRgba(accentFill, 0.14)} 0%, #F4F3EE 65%)`,
                         }}
                       >
                         <div className="min-w-0">
-                          <div className="font-display truncate text-[22px] font-bold leading-tight text-white">
+                          <div className="font-display truncate text-[22px] font-bold leading-tight text-ink">
                             {cpName.trim() || 'Your Custom Star'}
                           </div>
-                          <div className="mt-0.5 truncate text-xs text-[#CBD5E1]">
+                          <div className="mt-0.5 truncate text-xs text-muted">
                             {ROLE_LABELS[cpRole]} · {cpCountry.trim() || 'India'}
                             {cpSpecialty.trim() ? ` · ${cpSpecialty.trim()}` : ''}
                           </div>
@@ -962,7 +938,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           >
                             {cpRating}
                           </div>
-                          <div className="font-mono text-[10px] text-[#CBD5E1]">
+                          <div className="font-mono text-[10px] text-muted">
                             Base {formatLakhsToCrores(cpBaseLakhs)}
                           </div>
                         </div>
@@ -976,7 +952,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           onChange={(e) => setCpName(e.target.value)}
                           placeholder="Player name"
                           aria-label="Custom player name"
-                          className="col-span-2 min-h-[42px] rounded-t-lg border-b-2 border-white/[0.16] bg-white/[0.03] px-3 text-base text-white placeholder-[#64748B] focus:border-white/70 focus:outline-none sm:col-span-1 sm:text-sm"
+                          className="col-span-2 min-h-[42px] rounded-lg border border-input-line bg-surface px-3 text-base text-ink placeholder-placeholder focus:border-accent focus:outline-none sm:col-span-1 sm:text-sm"
                         />
                         <input
                           type="text"
@@ -985,7 +961,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           onChange={(e) => setCpCountry(e.target.value)}
                           placeholder="Country"
                           aria-label="Custom player country"
-                          className="col-span-2 min-h-[42px] rounded-t-lg border-b-2 border-white/[0.16] bg-white/[0.03] px-3 text-base text-white placeholder-[#64748B] focus:border-white/70 focus:outline-none sm:col-span-1 sm:text-sm"
+                          className="col-span-2 min-h-[42px] rounded-lg border border-input-line bg-surface px-3 text-base text-ink placeholder-placeholder focus:border-accent focus:outline-none sm:col-span-1 sm:text-sm"
                         />
                         <input
                           type="text"
@@ -994,11 +970,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           onChange={(e) => setCpSpecialty(e.target.value)}
                           placeholder="Specialty (e.g. Finisher)"
                           aria-label="Custom player specialty"
-                          className="col-span-2 min-h-[42px] rounded-t-lg border-b-2 border-white/[0.16] bg-white/[0.03] px-3 text-base text-white placeholder-[#64748B] focus:border-white/70 focus:outline-none sm:text-sm"
+                          className="col-span-2 min-h-[42px] rounded-lg border border-input-line bg-surface px-3 text-base text-ink placeholder-placeholder focus:border-accent focus:outline-none sm:text-sm"
                         />
                       </div>
 
-                      {/* Tactile Role Chips */}
                       <div className="grid grid-cols-4 gap-1.5">
                         {(['BAT', 'BOWL', 'AR', 'WK'] as PlayerRole[]).map((r) => {
                           const active = cpRole === r;
@@ -1008,11 +983,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                               type="button"
                               onClick={() => setCpRole(r)}
                               className={`cursor-pointer min-h-[40px] rounded-lg border text-xs font-bold transition-colors ${
-                                active ? '' : 'border-white/[0.1] text-[#94A3B8] hover:text-white'
+                                active ? '' : 'border-input-line text-muted hover:text-ink'
                               }`}
                               style={
                                 active
-                                  ? { backgroundColor: accentHex, borderColor: accentHex, color: accentInk }
+                                  ? { backgroundColor: accentFill, borderColor: accentFill, color: accentInk }
                                   : undefined
                               }
                             >
@@ -1022,7 +997,6 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         })}
                       </div>
 
-                      {/* Base Price Strip */}
                       <div className="grid grid-cols-5 gap-1.5">
                         {BASE_PRICE_OPTIONS.map((bp) => {
                           const active = cpBaseLakhs === bp.lakhs;
@@ -1032,11 +1006,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                               type="button"
                               onClick={() => setCpBaseLakhs(bp.lakhs)}
                               className={`cursor-pointer min-h-[38px] rounded-lg border font-mono text-[11px] font-semibold transition-colors ${
-                                active ? '' : 'border-white/[0.1] text-[#94A3B8] hover:text-white'
+                                active ? '' : 'border-input-line text-muted hover:text-ink'
                               }`}
                               style={
                                 active
-                                  ? { backgroundColor: hexToRgba(accentHex, 0.22), borderColor: accentHex, color: '#FFFFFF' }
+                                  ? { backgroundColor: hexToRgba(accentFill, 0.16), borderColor: accentFill, color: '#121816' }
                                   : undefined
                               }
                             >
@@ -1046,11 +1020,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         })}
                       </div>
 
-                      {/* Tactile Rating Slider */}
                       <div>
-                        <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+                        <div className="flex items-center justify-between text-xs text-muted">
                           <span>Rating strength</span>
-                          <span className="font-mono font-bold text-white tabular-nums">{cpRating}</span>
+                          <span className="font-mono font-bold text-ink tabular-nums">{cpRating}</span>
                         </div>
                         <input
                           type="range"
@@ -1058,8 +1031,8 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           max={98}
                           value={cpRating}
                           onChange={(e) => setCpRating(Number(e.target.value))}
-                          className="mt-1.5 h-2 w-full cursor-pointer appearance-none rounded-full bg-white/[0.12]"
-                          style={{ accentColor: accentHex }}
+                          className="mt-1.5 h-2 w-full cursor-pointer appearance-none rounded-full bg-subtle"
+                          style={{ accentColor: accentFill }}
                         />
                       </div>
 
@@ -1069,7 +1042,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         disabled={!cpName.trim() || customPlayers.length >= 20}
                         className="cursor-pointer inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border px-4 text-xs font-bold transition-colors disabled:opacity-40"
                         style={{
-                          borderColor: hexToRgba(accentHex, 0.65),
+                          borderColor: accentHex,
                           color: accentHex,
                         }}
                       >
@@ -1078,12 +1051,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       </button>
 
                       {customPlayers.length > 0 && (
-                        <ul className="divide-y divide-white/[0.06] text-xs">
+                        <ul className="divide-y divide-subtle text-xs">
                           {customPlayers.map((p, idx) => (
                             <li key={`${p.name}-${idx}`} className="flex items-center justify-between gap-2 py-2">
-                              <span className="min-w-0 truncate text-[#F8FAFC]">
+                              <span className="min-w-0 truncate text-ink">
                                 {p.name}{' '}
-                                <span className="font-mono text-[#94A3B8]">
+                                <span className="font-mono text-muted">
                                   · {p.role} · {formatLakhsToCrores(p.basePriceLakhs)} · {p.rating}
                                 </span>
                               </span>
@@ -1093,7 +1066,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                                   setCustomPlayers((prev) => prev.filter((_, i) => i !== idx))
                                 }
                                 aria-label={`Remove ${p.name}`}
-                                className="cursor-pointer shrink-0 p-1.5 text-[#94A3B8] hover:text-[#EF4444]"
+                                className="cursor-pointer shrink-0 p-1.5 text-muted hover:text-crimson"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1107,17 +1080,17 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
               </div>
             )}
 
-            {error && <p className="mt-3 text-sm font-medium text-[#EF4444]">{error}</p>}
+            {error && <p className="mt-3 text-sm font-medium text-crimson">{error}</p>}
           </div>
 
-          {/* Pinned Interactive Action Footer */}
-          <div className="shrink-0 border-t border-white/[0.08] bg-[#090E1A]/95 px-4 pt-3 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md sm:px-7">
+          {/* Pinned Action Footer */}
+          <div className="shrink-0 border-t border-subtle bg-canvas px-4 pt-3 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] sm:px-7">
             <div className="flex items-center gap-2.5">
               {stepIndex > 0 ? (
                 <button
                   type="button"
                   onClick={() => goToStep(STEPS[stepIndex - 1].id)}
-                  className="cursor-pointer inline-flex min-h-[46px] shrink-0 items-center justify-center gap-1 rounded-xl border border-white/[0.14] px-3.5 text-sm font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] sm:px-4"
+                  className="cursor-pointer inline-flex min-h-[46px] shrink-0 items-center justify-center gap-1 rounded-xl border border-input-line bg-surface px-3.5 text-sm font-medium text-ink transition-colors hover:bg-subtle sm:px-4"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   <span className="hidden sm:inline">Back</span>
@@ -1126,7 +1099,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="cursor-pointer min-h-[46px] shrink-0 whitespace-nowrap rounded-xl border border-white/[0.14] px-4 text-sm font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06]"
+                  className="cursor-pointer min-h-[46px] shrink-0 whitespace-nowrap rounded-xl border border-input-line bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-subtle"
                 >
                   Cancel
                 </button>
@@ -1138,15 +1111,15 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleSubmit()}
-                    className="cursor-pointer min-h-[46px] whitespace-nowrap rounded-xl px-3 text-xs font-semibold text-[#94A3B8] transition-colors hover:text-white disabled:opacity-50"
+                    className="cursor-pointer min-h-[46px] whitespace-nowrap rounded-xl px-3 text-xs font-semibold text-muted transition-colors hover:text-ink disabled:opacity-50"
                   >
                     {submitting ? 'Launching...' : 'Quick launch'}
                   </button>
                   <button
                     type="button"
                     onClick={() => goToStep(STEPS[stepIndex + 1].id)}
-                    className="cursor-pointer inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-5 text-sm font-bold transition-transform active:scale-[0.99]"
-                    style={{ backgroundColor: accentHex, color: accentInk }}
+                    className="cursor-pointer inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-5 text-sm font-semibold transition-transform active:scale-[0.99]"
+                    style={{ backgroundColor: accentFill, color: accentInk }}
                   >
                     <span>Next: {STEPS[stepIndex + 1].label}</span>
                     <ArrowRight className="h-4 w-4" />
@@ -1156,13 +1129,13 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="cursor-pointer inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-sm font-bold transition-transform active:scale-[0.99] disabled:opacity-60"
-                  style={{ backgroundColor: accentHex, color: accentInk }}
+                  className="cursor-pointer inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-sm font-semibold transition-transform active:scale-[0.99] disabled:opacity-60"
+                  style={{ backgroundColor: accentFill, color: accentInk }}
                 >
                   <Gavel className="h-4 w-4" />
                   <span>
                     {submitting
-                      ? 'Creating table...'
+                      ? 'Creating room...'
                       : autoStart
                         ? `Launch ${activeFranchise.code}`
                         : `Create ${activeFranchise.code} Room`}

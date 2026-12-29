@@ -7,6 +7,8 @@ import { CreateRoomModal, type CreateRoomPayload } from './components/CreateRoom
 import { WelcomeNameModal } from './components/WelcomeNameModal.tsx';
 import { CricketGridView } from './components/CricketGridView.tsx';
 import { OddOneOutView } from './components/OddOneOutView.tsx';
+import { ThemeStudioModal } from './components/ThemeStudioModal.tsx';
+import { useTheme } from './theme/ThemeProvider.tsx';
 import { evaluateTeamSquad } from './utils/squadEvaluator.ts';
 import { setStadiumAmbience } from './utils/sound.ts';
 import type {
@@ -47,6 +49,7 @@ function loadHistory(): SavedAuctionRecord[] {
 }
 
 export default function App() {
+  const { syncTeamAccent } = useTheme();
   const [sessionId] = useState<string>(() => getOrCreateSessionId());
   const [hasSavedName, setHasSavedName] = useState<boolean>(() => {
     try {
@@ -120,6 +123,14 @@ export default function App() {
     const interval = window.setInterval(fetchPublicRooms, 10000);
     return () => window.clearInterval(interval);
   }, [fetchPublicRooms]);
+
+  // Automatically sync site accent with the user's claimed franchise inside an auction room
+  const myRoomTeamCode = roomState?.teams.find((t) => t.sessionId === sessionId)?.teamCode;
+  useEffect(() => {
+    if (myRoomTeamCode) {
+      syncTeamAccent(myRoomTeamCode);
+    }
+  }, [myRoomTeamCode, syncTeamAccent]);
 
   // Save completed auction record once per room
   useEffect(() => {
@@ -400,10 +411,12 @@ export default function App() {
     roomState!.phase !== 'COMPLETED';
 
   return (
-    <div className="min-h-screen bg-[#080E1A] text-[#F8FAFC]">
+    <div className="min-h-screen bg-canvas text-ink transition-colors duration-200">
       <Navbar
         activeView={activeView}
         inActiveRoom={Boolean(roomState)}
+        managerName={displayName}
+        onEditManagerName={() => setNameModalOpen(true)}
         onNavigate={(view) => {
           setActiveView(view);
           if (view === 'rooms') fetchPublicRooms();
@@ -477,11 +490,11 @@ export default function App() {
 
       {activeView === 'auction' && !roomState && (
         <div className="mx-auto max-w-md px-6 py-24 text-center">
-          <p className="text-sm text-[#94A3B8]">Connecting to room {activeRoomId}...</p>
+          <p className="text-sm font-medium text-muted">Connecting to room {activeRoomId}...</p>
           <button
             type="button"
             onClick={handleLeaveRoom}
-            className="cursor-pointer mt-5 rounded-md border border-white/[0.15] px-4 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-white/[0.06]"
+            className="cursor-pointer mt-5 rounded-lg border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-subtle"
           >
             Cancel
           </button>
@@ -521,15 +534,17 @@ export default function App() {
         />
       )}
 
+      <ThemeStudioModal />
+
       {toast && (
         <div
           role="status"
-          className={`fixed left-4 right-4 z-50 rounded-xl border px-4 py-3 text-center text-sm font-medium shadow-2xl sm:bottom-5 sm:left-auto sm:right-5 sm:text-left ${
+          className={`fixed left-4 right-4 z-50 rounded-xl border px-4 py-3 text-center text-sm font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:text-left ${
             hideMobileNav ? 'bottom-36' : 'bottom-20'
           } ${
             toast.tone === 'error'
-              ? 'border-[#EF4444]/50 bg-[#1F1218] text-[#FCA5A5]'
-              : 'border-[#F59E0B]/40 bg-[#111A2E] text-[#F8FAFC]'
+              ? 'border-crimson/35 bg-crimson-soft text-crimson-strong'
+              : 'border-accent/25 bg-stage text-white'
           }`}
         >
           {toast.text}

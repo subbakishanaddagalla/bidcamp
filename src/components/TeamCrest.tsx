@@ -34,7 +34,7 @@ export const TeamCrest: React.FC<TeamCrestProps> = ({ teamCode, size = 'md', cla
       <div
         className={`${dims} ${className} font-display inline-flex shrink-0 items-center justify-center rounded-md font-bold tracking-wide text-white shadow-sm`}
         style={{
-          background: `linear-gradient(135deg, ${f.primaryColor} 0%, #0F172A 130%)`,
+          background: `linear-gradient(135deg, ${f.primaryColor} 0%, #0E1F1A 130%)`,
           border: `1px solid ${f.primaryColor}80`,
         }}
         title={f.name}
@@ -46,7 +46,7 @@ export const TeamCrest: React.FC<TeamCrestProps> = ({ teamCode, size = 'md', cla
 
   return (
     <div
-      className={`${dims} ${className} inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#F8FAFC] shadow-sm`}
+      className={`${dims} ${className} inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white shadow-sm`}
       style={{
         border: `1.5px solid ${f.primaryColor}90`,
       }}

@@ -78,9 +78,9 @@ export function downloadSquadCardPng(
 
     // Background
     const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, '#0B1120');
-    grad.addColorStop(0.55, '#111A2E');
-    grad.addColorStop(1, '#090E1A');
+    grad.addColorStop(0, '#0E1F1A');
+    grad.addColorStop(0.55, '#142B24');
+    grad.addColorStop(1, '#091612');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
@@ -94,7 +94,7 @@ export function downloadSquadCardPng(
     ctx.strokeRect(48, 56, W - 96, H - 112);
 
     // Header metadata
-    ctx.fillStyle = '#F59E0B';
+    ctx.fillStyle = '#F5C55B';
     ctx.font = '600 24px sans-serif';
     ctx.fillText(`BIDCAMP  ·  ${roomName.toUpperCase()}`, 88, 120);
 

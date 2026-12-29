@@ -199,26 +199,28 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
 
   return (
     <main className="mx-auto max-w-[820px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
-      <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-xs font-medium text-[#F59E0B]">Mini-Game · 10-Round Challenge</div>
-          <h1 className="font-display mt-1 text-4xl font-bold tracking-wide text-[#F8FAFC] sm:text-5xl">
+          <div className="text-xs font-semibold uppercase tracking-wider text-accent-text">
+            Trivia Challenge · 10 Rounds
+          </div>
+          <h1 className="font-display mt-1 text-4xl font-bold tracking-tight text-ink sm:text-5xl">
             Odd One Out
           </h1>
-          <p className="mt-1.5 text-sm text-[#94A3B8]">
+          <p className="mt-1.5 text-sm text-muted">
             Find the one player who breaks the hidden franchise, role, or trophy connection.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <div className="flex items-center rounded-lg bg-[#111A2E] p-1 border border-white/[0.08]">
+        <div className="flex flex-wrap items-center gap-2.5 self-start">
+          <div className="flex items-center rounded-lg bg-subtle p-1">
             <button
               type="button"
               onClick={() => setMode('solo')}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 mode === 'solo'
-                  ? 'bg-[#F59E0B] text-[#0B1120]'
-                  : 'text-[#94A3B8] hover:text-white'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               Solo Run
@@ -226,10 +228,10 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
             <button
               type="button"
               onClick={() => setMode('duel')}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 mode === 'duel'
-                  ? 'bg-[#F59E0B] text-[#0B1120]'
-                  : 'text-[#94A3B8] hover:text-white'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               1v1 Live Duel
@@ -239,7 +241,7 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
             <button
               type="button"
               onClick={handleRestart}
-              className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:bg-white/[0.05]"
+              className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-input-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Restart
@@ -255,126 +257,127 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
       ) : (
         <>
           {/* HUD */}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/[0.08] bg-[#111A2E] px-5 py-3.5 text-sm">
-        <div className="flex items-center gap-6">
-          <div>
-            <span className="text-xs text-[#94A3B8]">Round </span>
-            <span className="tabular-nums font-mono font-semibold text-[#F8FAFC]">
-              {round}/{TOTAL_ROUNDS}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-[#94A3B8]">Score </span>
-            <span className="tabular-nums font-mono font-semibold text-[#10B981]">{score}</span>
-          </div>
-          <div>
-            <span className="text-xs text-[#94A3B8]">Streak </span>
-            <span className="tabular-nums font-mono font-semibold text-[#F59E0B]">{streak}</span>
-          </div>
-        </div>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-surface px-5 py-3.5 text-sm shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
+            <div className="flex items-center gap-6">
+              <div>
+                <span className="text-xs font-medium text-muted">Round </span>
+                <span className="tabular-nums font-mono font-bold text-ink">
+                  {round}/{TOTAL_ROUNDS}
+                </span>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-muted">Score </span>
+                <span className="tabular-nums font-mono font-bold text-accent-text">{score}</span>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-muted">Streak </span>
+                <span className="tabular-nums font-mono font-bold text-gold">{streak}</span>
+              </div>
+            </div>
 
-        <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
-          <Trophy className="h-3.5 w-3.5 text-[#F59E0B]" />
-          <span>
-            Best Streak <strong className="font-mono text-[#F8FAFC]">{bestStreak}</strong>
-          </span>
-        </div>
-      </div>
-
-      {completed ? (
-        <div className="mt-8 rounded-xl border border-white/[0.1] bg-[#111A2E] p-10 text-center">
-          <Trophy className="mx-auto h-10 w-10 text-[#F59E0B]" />
-          <h2 className="font-display mt-4 text-4xl font-bold text-[#F8FAFC]">
-            You scored {score} / {TOTAL_ROUNDS}
-          </h2>
-          <p className="mt-2 text-sm text-[#94A3B8]">
-            {score >= 8
-              ? 'Scout-level franchise knowledge.'
-              : score >= 5
-                ? 'Solid read on IPL rosters and records.'
-                : 'Warm up with another run before your next Mega Auction.'}
-          </p>
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="cursor-pointer mt-7 rounded-md bg-[#F59E0B] px-6 py-3 text-sm font-semibold text-[#0B1120] hover:bg-[#FBBF24]"
-          >
-            Play Again
-          </button>
-        </div>
-      ) : (
-        <section className="mt-8 rounded-xl border border-white/[0.08] bg-[#111A2E] p-6 sm:p-8">
-          <h2 className="font-display text-2xl font-bold leading-snug text-[#F8FAFC] sm:text-3xl">
-            {question.prompt}
-          </h2>
-
-          <div className="mt-6 grid gap-3.5 sm:grid-cols-2">
-            {question.options.map((player) => {
-              const isPicked = pickedId === player.id;
-              const isOdd = player.id === question.oddPlayerId;
-              const showResult = pickedId !== null;
-
-              let borderClass = 'border-white/[0.1] bg-[#0B1120] hover:border-[#F59E0B]/70';
-              if (showResult) {
-                if (isOdd) borderClass = 'border-[#10B981] bg-[#10B981]/12';
-                else if (isPicked) borderClass = 'border-[#EF4444] bg-[#EF4444]/12';
-                else borderClass = 'border-white/[0.05] bg-[#0B1120]/50 opacity-70';
-              }
-
-              return (
-                <button
-                  key={player.id}
-                  type="button"
-                  disabled={showResult}
-                  onClick={() => handlePick(player)}
-                  className={`cursor-pointer flex min-h-[96px] flex-col items-start justify-center rounded-lg border p-5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] disabled:cursor-default ${borderClass}`}
-                >
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PlayerAvatar
-                        playerId={player.id}
-                        name={player.name}
-                        role={player.role}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <div className="truncate font-display text-2xl font-bold text-[#F8FAFC]">
-                          {player.name}
-                        </div>
-                        <div className="mt-0.5 text-xs text-[#94A3B8]">
-                          {showResult
-                            ? `${player.country} · ${ROLE_LABELS[player.role]} · ${player.franchises.join(', ')}`
-                            : 'Tap to select'}
-                        </div>
-                      </div>
-                    </div>
-                    {showResult && isOdd && (
-                      <CheckCircle2 className="h-5 w-5 shrink-0 text-[#10B981]" />
-                    )}
-                    {showResult && isPicked && !isOdd && (
-                      <XCircle className="h-5 w-5 shrink-0 text-[#EF4444]" />
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+            <div className="flex items-center gap-1.5 text-xs text-muted">
+              <Trophy className="h-3.5 w-3.5 text-gold" />
+              <span>
+                Best Streak <strong className="font-mono text-ink">{bestStreak}</strong>
+              </span>
+            </div>
           </div>
 
-          {pickedId && (
-            <div className="mt-6 flex flex-col gap-4 border-t border-white/[0.08] pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-[#CBD5E1]">{question.explanation}</p>
+          {completed ? (
+            <div className="mt-6 rounded-2xl bg-stage p-10 text-center text-white shadow-md">
+              <Trophy className="mx-auto h-10 w-10 text-stage-gold" />
+              <h2 className="font-display mt-4 text-4xl font-bold">
+                You scored {score} / {TOTAL_ROUNDS}
+              </h2>
+              <p className="mt-2 text-sm text-stage-muted">
+                {score >= 8
+                  ? 'Scout-level franchise knowledge.'
+                  : score >= 5
+                    ? 'Solid read on IPL rosters and records.'
+                    : 'Warm up with another run before your next Mega Auction.'}
+              </p>
               <button
                 type="button"
-                onClick={handleNext}
-                className="cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-md bg-[#F59E0B] px-5 py-2.5 text-sm font-semibold text-[#0B1120] hover:bg-[#FBBF24]"
+                onClick={handleRestart}
+                className="cursor-pointer mt-7 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
               >
-                {round >= TOTAL_ROUNDS ? 'See Final Score' : 'Next Round'}
-                <ArrowRight className="h-4 w-4" />
+                Play Again
               </button>
             </div>
+          ) : (
+            <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)] sm:p-8">
+              <h2 className="font-display text-2xl font-bold leading-snug text-ink sm:text-3xl">
+                {question.prompt}
+              </h2>
+
+              <div className="mt-6 grid gap-3.5 sm:grid-cols-2">
+                {question.options.map((player) => {
+                  const isPicked = pickedId === player.id;
+                  const isOdd = player.id === question.oddPlayerId;
+                  const showResult = pickedId !== null;
+
+                  let stateClass =
+                    'border-line bg-surface-alt hover:border-accent hover:bg-surface';
+                  if (showResult) {
+                    if (isOdd) stateClass = 'border-accent bg-accent-soft';
+                    else if (isPicked) stateClass = 'border-crimson bg-crimson-soft';
+                    else stateClass = 'border-subtle bg-canvas opacity-65';
+                  }
+
+                  return (
+                    <button
+                      key={player.id}
+                      type="button"
+                      disabled={showResult}
+                      onClick={() => handlePick(player)}
+                      className={`cursor-pointer flex min-h-[96px] flex-col items-start justify-center rounded-xl border p-5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${stateClass}`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <PlayerAvatar
+                            playerId={player.id}
+                            name={player.name}
+                            role={player.role}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate font-display text-2xl font-bold text-ink">
+                              {player.name}
+                            </div>
+                            <div className="mt-0.5 text-xs text-muted">
+                              {showResult
+                                ? `${player.country} · ${ROLE_LABELS[player.role]} · ${player.franchises.join(', ')}`
+                                : 'Tap to select'}
+                            </div>
+                          </div>
+                        </div>
+                        {showResult && isOdd && (
+                          <CheckCircle2 className="h-5 w-5 shrink-0 text-accent-text" />
+                        )}
+                        {showResult && isPicked && !isOdd && (
+                          <XCircle className="h-5 w-5 shrink-0 text-crimson" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {pickedId && (
+                <div className="mt-6 flex flex-col gap-4 border-t border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm leading-relaxed text-ink">{question.explanation}</p>
+                  <button
+                    type="button"
+                    onClick={handleNext}
+                    className="cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
+                  >
+                    {round >= TOTAL_ROUNDS ? 'See Final Score' : 'Next Round'}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </section>
           )}
-        </section>
-      )}
         </>
       )}
     </main>

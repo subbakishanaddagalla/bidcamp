@@ -41,38 +41,38 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({ open, room, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#121816]/55 p-0 sm:items-center sm:p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up w-full max-w-2xl max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-xl border border-white/[0.12] bg-[#111A2E] p-5 sm:p-6 pb-safe"
+        className="animate-sheet-up flex max-h-[88vh] w-full max-w-2xl flex-col rounded-t-2xl bg-surface p-5 shadow-[0_24px_60px_rgba(18,24,22,0.22)] sm:rounded-2xl sm:p-6 pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/[0.15] sm:hidden" />
-        <div className="flex items-start justify-between border-b border-white/[0.08] pb-4">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
+        <div className="flex items-start justify-between border-b border-subtle pb-4">
           <div>
-            <h3 className="font-display text-3xl font-bold text-[#F8FAFC]">Player Pool Queue</h3>
-            <p className="mt-0.5 text-xs text-[#94A3B8]">
-              Search upcoming lots or review unsold players waiting for the accelerated round.
+            <h3 className="font-display text-3xl font-bold text-ink">Player Pool Queue</h3>
+            <p className="mt-0.5 text-xs text-muted">
+              Browse upcoming lots or review unsold players waiting for the accelerated round.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close queue"
-            className="cursor-pointer rounded-md p-2 text-[#94A3B8] hover:bg-white/[0.06] hover:text-white"
+            className="cursor-pointer rounded-full p-2 text-muted hover:bg-subtle hover:text-ink"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-lg bg-[#0B1120] p-1">
+          <div className="flex items-center gap-1 rounded-lg bg-subtle p-1">
             <button
               type="button"
               onClick={() => setTab('upcoming')}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${
-                tab === 'upcoming' ? 'bg-[#18233C] text-[#F59E0B]' : 'text-[#94A3B8]'
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === 'upcoming' ? 'bg-surface text-ink shadow-sm' : 'text-muted'
               }`}
             >
               Upcoming ({Math.max(0, room.queueIds.length - room.currentPlayerIndex - 1)})
@@ -80,8 +80,8 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({ open, room, 
             <button
               type="button"
               onClick={() => setTab('unsold')}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${
-                tab === 'unsold' ? 'bg-[#18233C] text-[#EF4444]' : 'text-[#94A3B8]'
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === 'unsold' ? 'bg-surface text-crimson shadow-sm' : 'text-muted'
               }`}
             >
               Unsold ({room.unsoldIds.length})
@@ -90,19 +90,19 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({ open, room, 
 
           <div className="flex items-center gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search player..."
-                className="w-40 rounded-md border border-white/[0.1] bg-[#0B1120] py-1.5 pl-8 pr-2.5 text-base sm:text-xs text-white focus:border-[#F59E0B] focus:outline-none"
+                className="w-40 rounded-lg border border-input-line bg-surface py-1.5 pl-8 pr-2.5 text-base sm:text-xs text-ink placeholder-placeholder focus:border-accent focus:outline-none"
               />
             </div>
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'ALL' | PlayerRole)}
-              className="rounded-md border border-white/[0.1] bg-[#0B1120] px-2.5 py-1.5 text-base sm:text-xs text-white"
+              className="rounded-lg border border-input-line bg-surface px-2.5 py-1.5 text-base sm:text-xs text-ink"
             >
               <option value="ALL">All Roles</option>
               <option value="BAT">Batters</option>
@@ -113,31 +113,31 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({ open, room, 
           </div>
         </div>
 
-        <ul className="mt-4 flex-1 divide-y divide-white/[0.05] overflow-y-auto pr-1">
+        <ul className="mt-4 flex-1 divide-y divide-divider overflow-y-auto pr-1">
           {list.length === 0 ? (
-            <li className="py-10 text-center text-sm text-[#64748B]">No players match.</li>
+            <li className="py-10 text-center text-sm text-muted">No players match.</li>
           ) : (
             list.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                   <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-[#F8FAFC]">
+                    <div className="truncate text-sm font-semibold text-ink">
                       {p.name}
                       {p.overseas && (
-                        <span className="ml-1.5 text-[10px] text-[#F59E0B]">OS</span>
+                        <span className="ml-1.5 text-[10px] font-semibold text-gold">OS</span>
                       )}
                     </div>
-                    <div className="text-xs text-[#94A3B8]">
+                    <div className="text-xs text-muted">
                       {SET_LABELS[p.setId]} · {ROLE_LABELS[p.role]} · {p.country}
                     </div>
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <div className="tabular-nums font-mono text-xs font-semibold text-[#10B981]">
+                <div className="shrink-0 text-right">
+                  <div className="tabular-nums font-mono text-xs font-semibold text-accent-text">
                     {formatLakhsToCrores(p.basePriceLakhs)}
                   </div>
-                  <div className="text-[11px] text-[#64748B]">Rtg {p.rating}</div>
+                  <div className="text-[11px] text-muted">Rtg {p.rating}</div>
                 </div>
               </li>
             ))

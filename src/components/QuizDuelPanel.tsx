@@ -106,17 +106,17 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
   if (!duel) {
     return (
-      <section className="mt-8 rounded-xl border border-white/[0.08] bg-[#111A2E] p-6">
+      <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#F59E0B]">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
               <Users className="h-3.5 w-3.5" />
               <span>Real-Time 1v1 Duel</span>
             </div>
-            <h2 className="font-display mt-1 text-3xl font-bold text-[#F8FAFC]">
+            <h2 className="font-display mt-1 text-3xl font-bold text-ink">
               Challenge a Friend Head-to-Head
             </h2>
-            <p className="mt-1 text-sm text-[#94A3B8]">
+            <p className="mt-1 text-sm text-muted">
               Share a duel code for an 8-round synced Odd One Out race.
             </p>
           </div>
@@ -124,7 +124,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
             <button
               type="button"
               onClick={handleCreateDuel}
-              className="cursor-pointer whitespace-nowrap rounded-md bg-[#F59E0B] px-4 py-2.5 text-sm font-semibold text-[#0B1120] hover:bg-[#FBBF24]"
+              className="cursor-pointer whitespace-nowrap rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
             >
               Create 1v1 Duel
             </button>
@@ -135,18 +135,18 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Duel code"
-                className="font-mono w-28 rounded-md border border-white/[0.12] bg-[#0B1120] px-3 py-2 text-base sm:text-sm uppercase tracking-wider text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="font-mono w-28 rounded-lg border border-input-line bg-canvas px-3 py-2 text-base sm:text-sm uppercase tracking-wider text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none"
               />
               <button
                 type="submit"
-                className="cursor-pointer rounded-md border border-white/[0.15] px-3.5 py-2 text-sm font-medium text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#F59E0B]"
+                className="cursor-pointer rounded-lg border border-input-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-subtle"
               >
                 Join
               </button>
             </form>
           </div>
         </div>
-        {error && <p className="mt-3 text-xs text-[#EF4444]">{error}</p>}
+        {error && <p className="mt-3 text-xs font-medium text-crimson">{error}</p>}
       </section>
     );
   }
@@ -157,25 +157,25 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
   const alreadyAnswered = Boolean(me?.answeredIndices.includes(duel.currentIndex));
 
   return (
-    <section className="mt-8 rounded-xl border border-[#F59E0B]/35 bg-[#111A2E] p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+    <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-4">
         <div className="flex items-center gap-3">
-          <span className="font-display text-2xl font-bold text-[#F8FAFC]">1v1 Quiz Duel</span>
+          <span className="font-display text-2xl font-bold text-ink">1v1 Quiz Duel</span>
           <button
             type="button"
             onClick={handleCopy}
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1 font-mono text-xs font-semibold text-[#F59E0B]"
+            className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-subtle px-2.5 py-1 font-mono text-xs font-bold text-ink transition-colors hover:bg-subtle-hover"
           >
             {duel.duelId}
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-accent-text" /> : <Copy className="h-3.5 w-3.5 text-muted" />}
           </button>
         </div>
 
         <div className="flex items-center gap-4 text-sm">
           {duel.players.map((p) => (
-            <div key={p.sessionId} className="font-semibold text-[#CBD5E1]">
+            <div key={p.sessionId} className="font-semibold text-ink">
               {p.name}:{' '}
-              <span className="tabular-nums font-mono text-[#F59E0B]">{p.score}</span>
+              <span className="tabular-nums font-mono text-accent-text">{p.score}</span>
             </div>
           ))}
           <button
@@ -184,7 +184,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
               wsRef.current?.close();
               setDuel(null);
             }}
-            className="cursor-pointer text-xs text-[#94A3B8] hover:text-white"
+            className="cursor-pointer text-xs font-medium text-muted hover:text-ink"
           >
             Exit
           </button>
@@ -193,14 +193,14 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
       {duel.phase === 'WAITING' && (
         <div className="py-10 text-center">
-          <p className="text-sm text-[#CBD5E1]">
+          <p className="text-sm text-muted">
             {duel.players.length}/2 players connected. Share code{' '}
-            <strong className="font-mono text-[#F59E0B]">{duel.duelId}</strong> or start right now.
+            <strong className="font-mono text-ink">{duel.duelId}</strong> or start right now.
           </p>
           <button
             type="button"
             onClick={() => send({ type: 'duel:start' })}
-            className="cursor-pointer mt-5 rounded-md bg-[#F59E0B] px-6 py-2.5 text-sm font-semibold text-[#0B1120] hover:bg-[#FBBF24]"
+            className="cursor-pointer mt-5 rounded-lg bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
           >
             Start Duel
           </button>
@@ -209,10 +209,10 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
       {duel.phase === 'PLAYING' && currentQ && (
         <div className="mt-5">
-          <div className="text-xs text-[#94A3B8]">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted">
             Question {duel.currentIndex + 1} of {duel.questions.length}
           </div>
-          <h3 className="font-display mt-1 text-2xl font-bold text-[#F8FAFC]">{currentQ.prompt}</h3>
+          <h3 className="font-display mt-1 text-2xl font-bold text-ink">{currentQ.prompt}</h3>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {currentQ.optionIds.map((pid) => {
@@ -236,21 +236,21 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
                       playerId: pid,
                     });
                   }}
-                  className={`cursor-pointer flex items-center gap-3 rounded-lg border p-3.5 text-left transition-colors ${
+                  className={`cursor-pointer flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors ${
                     show
                       ? isOdd
-                        ? 'border-[#10B981] bg-[#10B981]/12'
+                        ? 'border-accent bg-accent-soft'
                         : isPicked
-                          ? 'border-[#EF4444] bg-[#EF4444]/12'
-                          : 'border-white/[0.06] bg-[#0B1120] opacity-60'
-                      : 'border-white/[0.1] bg-[#0B1120] hover:border-[#F59E0B]'
+                          ? 'border-crimson bg-crimson-soft'
+                          : 'border-subtle bg-canvas opacity-60'
+                      : 'border-line bg-surface-alt hover:border-accent hover:bg-surface'
                   }`}
                 >
                   <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="md" />
                   <div>
-                    <div className="font-display text-xl font-bold text-[#F8FAFC]">{p.name}</div>
+                    <div className="font-display text-xl font-bold text-ink">{p.name}</div>
                     {show && (
-                      <div className="text-xs text-[#94A3B8]">
+                      <div className="text-xs text-muted">
                         {p.country} · {ROLE_LABELS[p.role]}
                       </div>
                     )}
@@ -261,8 +261,8 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
           </div>
 
           {(alreadyAnswered || pickedId) && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
-              <p className="text-xs text-[#CBD5E1]">{currentQ.explanation}</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
+              <p className="text-xs text-ink">{currentQ.explanation}</p>
               {isHost || duel.players.length === 1 ? (
                 <button
                   type="button"
@@ -270,13 +270,13 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
                     setPickedId(null);
                     send({ type: 'duel:next' });
                   }}
-                  className="cursor-pointer inline-flex items-center gap-1.5 rounded-md bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0B1120]"
+                  className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
                 >
                   Next
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               ) : (
-                <span className="text-xs text-[#F59E0B]">Waiting for host...</span>
+                <span className="text-xs font-semibold text-gold">Waiting for host...</span>
               )}
             </div>
           )}
@@ -285,20 +285,20 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
       {duel.phase === 'FINISHED' && (
         <div className="py-8 text-center">
-          <Trophy className="mx-auto h-9 w-9 text-[#F59E0B]" />
-          <h3 className="font-display mt-3 text-3xl font-bold text-[#F8FAFC]">
+          <Trophy className="mx-auto h-9 w-9 text-gold" />
+          <h3 className="font-display mt-3 text-3xl font-bold text-ink">
             {(() => {
               const sorted = [...duel.players].sort((a, b) => b.score - a.score);
               if (sorted.length >= 2 && sorted[0].score === sorted[1].score) return 'Tie Game!';
               return `${sorted[0]?.name ?? 'Winner'} Wins!`;
             })()}
           </h3>
-          <div className="mt-3 flex justify-center gap-6 text-sm text-[#CBD5E1]">
+          <div className="mt-3 flex justify-center gap-6 text-sm text-muted">
             {[...duel.players]
               .sort((a, b) => b.score - a.score)
               .map((p) => (
                 <div key={p.sessionId}>
-                  {p.name}: <strong className="font-mono text-[#F59E0B]">{p.score}</strong>/
+                  {p.name}: <strong className="font-mono text-accent-text">{p.score}</strong>/
                   {duel.questions.length}
                 </div>
               ))}
@@ -306,7 +306,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
           <button
             type="button"
             onClick={handleCreateDuel}
-            className="cursor-pointer mt-6 inline-flex items-center gap-1.5 rounded-md bg-[#F59E0B] px-5 py-2.5 text-sm font-semibold text-[#0B1120]"
+            className="cursor-pointer mt-6 inline-flex items-center gap-1.5 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
           >
             <RotateCcw className="h-4 w-4" />
             New Duel

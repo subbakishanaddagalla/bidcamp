@@ -58,7 +58,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/82 p-0 sm:items-center sm:p-5 backdrop-blur-md"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-[#121816]/55 p-0 sm:items-center sm:p-5 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-name-title"
@@ -66,28 +66,16 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
         if (canClose && onClose && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-sheet-up relative w-full max-w-md overflow-hidden rounded-t-[24px] bg-[#0B111E] shadow-[0_24px_80px_rgba(0,0,0,0.8)] sm:rounded-[20px]">
-        {/* Ambient stadium spotlight */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-44"
-          style={{
-            background:
-              'radial-gradient(ellipse 90% 80% at 50% -20%, rgba(245, 158, 11, 0.24), transparent 70%)',
-          }}
-        />
-
-        <div className="relative z-10 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-7 sm:py-7">
-          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/[0.2] sm:hidden" />
+      <div className="animate-sheet-up relative w-full max-w-md overflow-hidden rounded-t-[24px] bg-surface shadow-[0_24px_64px_rgba(18,24,22,0.22)] sm:rounded-[20px]">
+        <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-7 sm:py-7">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
 
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-mono text-[11px] font-semibold tracking-wider text-[#F59E0B]">
-                BidCamp
-              </p>
+              <p className="text-xs font-semibold text-accent-text">BidCamp</p>
               <h2
                 id="welcome-name-title"
-                className="font-display mt-1 text-3xl font-bold leading-none tracking-wide text-[#F8FAFC] sm:text-[34px]"
+                className="font-display mt-1 text-3xl font-bold leading-none tracking-wide text-ink sm:text-[34px]"
               >
                 {canClose ? 'Change Your Name' : 'What should we call you?'}
               </h2>
@@ -97,35 +85,34 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="cursor-pointer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                className="cursor-pointer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-subtle hover:text-ink"
               >
                 <X className="h-5 w-5" />
               </button>
             )}
           </div>
 
-          <p className="mt-2 text-sm leading-relaxed text-[#94A3B8]">
-            Your name is used as your manager name at every auction table, in room chat, and on
-            quiz leaderboards.
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            We use this as your manager name at every auction table, in room chat, and on quiz leaderboards.
           </p>
 
-          {/* Live Perforated Manager Credential Preview */}
-          <div className="relative mt-5 overflow-hidden rounded-xl border border-white/[0.12] bg-[#080D17]/85">
+          {/* Live Perforated Manager Pass Preview */}
+          <div className="relative mt-5 overflow-hidden rounded-xl border border-line bg-canvas">
             <span
               aria-hidden="true"
-              className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-r border-white/[0.12] bg-[#0B111E]"
+              className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-r border-line bg-surface"
             />
             <span
               aria-hidden="true"
-              className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-l border-white/[0.12] bg-[#0B111E]"
+              className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-l border-line bg-surface"
             />
             <div className="flex items-center">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center border-r border-dashed border-white/[0.16] font-display text-2xl font-bold text-[#F59E0B]">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center border-r border-dashed border-input-line font-display text-2xl font-bold text-accent-text">
                 {initials}
               </div>
               <div className="min-w-0 flex-1 px-4 py-3">
-                <div className="text-[11px] text-[#64748B]">Franchise Manager Pass</div>
-                <div className="font-display truncate text-2xl font-bold leading-tight text-[#F8FAFC]">
+                <div className="text-[11px] font-medium text-muted">Franchise Manager Pass</div>
+                <div className="font-display truncate text-2xl font-bold leading-tight text-ink">
                   {trimmed || 'Your Name'}
                 </div>
               </div>
@@ -134,7 +121,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div>
-              <label htmlFor="entry-manager-name" className="block text-xs font-semibold text-[#CBD5E1]">
+              <label htmlFor="entry-manager-name" className="block text-xs font-semibold text-ink">
                 Your name
               </label>
               <input
@@ -148,14 +135,14 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
                   if (error) setError(null);
                 }}
                 placeholder="e.g. Kishan"
-                className="mt-1.5 min-h-[48px] w-full rounded-t-lg border-b-2 border-white/[0.2] bg-white/[0.04] px-3.5 text-base font-medium text-white placeholder-[#64748B] transition-colors focus:border-[#F59E0B] focus:outline-none"
+                className="mt-1.5 min-h-[48px] w-full rounded-lg border border-input-line bg-surface px-3.5 text-base font-medium text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
               />
-              {error && <p className="mt-1.5 text-xs font-medium text-[#F87171]">{error}</p>}
+              {error && <p className="mt-1.5 text-xs font-medium text-crimson">{error}</p>}
             </div>
 
             <button
               type="submit"
-              className="cursor-pointer inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#F59E0B] px-5 text-sm font-bold text-[#080E1A] transition-colors hover:bg-[#FBBF24] active:scale-[0.99]"
+              className="cursor-pointer inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.99]"
             >
               <span>{canClose ? 'Save Name' : 'Enter BidCamp'}</span>
               <ArrowRight className="h-4 w-4" />

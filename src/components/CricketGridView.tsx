@@ -209,25 +209,27 @@ export const CricketGridView: React.FC = () => {
   const activeCol = selectedCell !== null ? grid.cols[selectedCell % 3] : null;
 
   return (
-    <main className="mx-auto max-w-[960px] px-3 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
-      <div className="flex flex-col gap-5 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-end sm:justify-between">
+    <main className="mx-auto max-w-[960px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
+      <div className="flex flex-col gap-5 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-xs font-medium text-[#F59E0B]">Mini-Game · 3×3 IPL Trivia</div>
-          <h1 className="font-display mt-1 text-4xl font-bold tracking-wide text-[#F8FAFC] sm:text-5xl">
+          <div className="text-xs font-semibold uppercase tracking-wider text-accent-text">
+            Daily Challenge · 3×3 IPL Trivia
+          </div>
+          <h1 className="font-display mt-1 text-4xl font-bold tracking-tight text-ink sm:text-5xl">
             Cricket Grid
           </h1>
-          <p className="mt-1.5 text-sm text-[#94A3B8]">
+          <p className="mt-1.5 text-sm text-muted">
             Name a cricketer matching both the row and column clues. Each player can only be used
             once.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => setRevealed(true)}
             disabled={finished}
-            className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:bg-white/[0.05] disabled:opacity-40"
+            className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-input-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle disabled:opacity-40"
           >
             <Eye className="h-3.5 w-3.5" />
             Reveal Answers
@@ -235,7 +237,7 @@ export const CricketGridView: React.FC = () => {
           <button
             type="button"
             onClick={handleNewGrid}
-            className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0B1120] transition-colors hover:bg-[#FBBF24]"
+            className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             New Grid
@@ -244,37 +246,37 @@ export const CricketGridView: React.FC = () => {
       </div>
 
       {/* Stats Strip */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/[0.08] bg-[#111A2E] px-5 py-3.5 text-sm">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-surface px-5 py-3.5 text-sm shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
         <div className="flex flex-wrap items-center gap-6">
           <div>
-            <span className="text-xs text-[#94A3B8]">Solved </span>
-            <span className="tabular-nums font-mono font-semibold text-[#10B981]">
+            <span className="text-xs font-medium text-muted">Solved </span>
+            <span className="tabular-nums font-mono font-bold text-accent-text">
               {solvedCount}/9
             </span>
           </div>
           <div>
-            <span className="text-xs text-[#94A3B8]">Guesses Left </span>
+            <span className="text-xs font-medium text-muted">Guesses Left </span>
             <span
-              className={`tabular-nums font-mono font-semibold ${
-                guessesLeft <= 2 ? 'text-[#EF4444]' : 'text-[#F59E0B]'
+              className={`tabular-nums font-mono font-bold ${
+                guessesLeft <= 2 ? 'text-crimson' : 'text-gold'
               }`}
             >
               {guessesLeft}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
-            <Trophy className="h-3.5 w-3.5 text-[#F59E0B]" />
+          <div className="flex items-center gap-1.5 text-xs text-muted">
+            <Trophy className="h-3.5 w-3.5 text-gold" />
             <span>
-              Best <strong className="font-mono text-[#F8FAFC]">{stats.bestScore}/9</strong> · Won{' '}
-              <strong className="font-mono text-[#F8FAFC]">{stats.gridsWon}</strong>
+              Best <strong className="font-mono text-ink">{stats.bestScore}/9</strong> · Won{' '}
+              <strong className="font-mono text-ink">{stats.gridsWon}</strong>
             </span>
           </div>
         </div>
 
         {feedback && (
           <span
-            className={`text-xs font-medium ${
-              feedback.startsWith('Correct') ? 'text-[#10B981]' : 'text-[#F59E0B]'
+            className={`text-xs font-semibold ${
+              feedback.startsWith('Correct') ? 'text-accent-text' : 'text-crimson-strong'
             }`}
           >
             {feedback}
@@ -284,10 +286,10 @@ export const CricketGridView: React.FC = () => {
 
       {/* 3x3 Board (fits cleanly on 375px phones without scrolling) */}
       <div className="mt-5">
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
-          {/* Corner */}
-          <div className="flex items-center justify-center rounded-lg border border-white/[0.06] bg-[#0B1120] p-1.5 sm:p-4 text-center">
-            <span className="font-display text-xs sm:text-lg font-bold text-[#64748B] leading-tight">
+        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          {/* Corner Anchor */}
+          <div className="flex items-center justify-center rounded-xl bg-stage p-2 sm:p-4 text-center shadow-sm">
+            <span className="font-display text-sm sm:text-xl font-bold tracking-wide text-stage-highlight leading-tight">
               IPL GRID
             </span>
           </div>
@@ -296,10 +298,10 @@ export const CricketGridView: React.FC = () => {
           {grid.cols.map((col) => (
             <div
               key={col.id}
-              className="flex flex-col items-center justify-center gap-1 sm:gap-2 rounded-lg border border-white/[0.08] bg-[#111A2E] px-1 py-2 sm:p-3 text-center"
+              className="flex flex-col items-center justify-center gap-1 sm:gap-2 rounded-xl bg-subtle px-1.5 py-2.5 sm:p-3 text-center"
             >
               {col.teamCode && <TeamCrest teamCode={col.teamCode} size="xs" />}
-              <span className="text-[10px] sm:text-xs font-semibold leading-tight text-[#F8FAFC] break-words">
+              <span className="text-[10px] sm:text-xs font-bold leading-tight text-ink break-words">
                 {col.teamCode ? col.teamCode : col.label}
               </span>
             </div>
@@ -308,9 +310,9 @@ export const CricketGridView: React.FC = () => {
           {/* Rows + interactive cells */}
           {grid.rows.map((row, rIdx) => (
             <React.Fragment key={row.id}>
-              <div className="flex flex-col items-center justify-center gap-1 sm:gap-2 rounded-lg border border-white/[0.08] bg-[#111A2E] px-1 py-2 sm:p-3 text-center">
+              <div className="flex flex-col items-center justify-center gap-1 sm:gap-2 rounded-xl bg-subtle px-1.5 py-2.5 sm:p-3 text-center">
                 {row.teamCode && <TeamCrest teamCode={row.teamCode} size="xs" />}
-                <span className="text-[10px] sm:text-xs font-semibold leading-tight text-[#F8FAFC] break-words">
+                <span className="text-[10px] sm:text-xs font-bold leading-tight text-ink break-words">
                   {row.teamCode ? row.teamCode : row.label}
                 </span>
               </div>
@@ -335,14 +337,14 @@ export const CricketGridView: React.FC = () => {
                       setQuery('');
                       setFeedback(null);
                     }}
-                    className={`cursor-pointer flex min-h-[86px] sm:min-h-[116px] flex-col items-center justify-center rounded-lg border p-1.5 sm:p-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    className={`cursor-pointer flex min-h-[88px] sm:min-h-[120px] flex-col items-center justify-center rounded-xl border p-1.5 sm:p-3 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       solvedPlayer
-                        ? 'border-[#10B981]/50 bg-[#10B981]/12'
+                        ? 'border-accent/40 bg-accent-soft'
                         : cell.wrongFlash
-                          ? 'border-[#EF4444] bg-[#EF4444]/18'
+                          ? 'border-crimson bg-crimson-soft'
                           : revealed
-                            ? 'border-white/[0.1] bg-[#18233C]/70'
-                            : 'border-white/[0.1] bg-[#18233C] hover:border-[#F59E0B]/70 hover:bg-[#1E2B4A]'
+                            ? 'border-line bg-gold-soft'
+                            : 'border-line bg-surface shadow-[0_1px_4px_rgba(18,24,22,0.04)] hover:border-accent hover:bg-surface-alt'
                     } disabled:cursor-default`}
                   >
                     {solvedPlayer ? (
@@ -352,29 +354,32 @@ export const CricketGridView: React.FC = () => {
                           name={solvedPlayer.name}
                           role={solvedPlayer.role}
                           size="sm"
-                          className="ring-1 ring-[#10B981]/50"
+                          className="ring-2 ring-accent/40"
                         />
-                        <span className="font-display mt-1 text-xs sm:text-lg font-bold leading-tight text-[#F8FAFC] line-clamp-2">
+                        <span className="font-display mt-1 text-xs sm:text-lg font-bold leading-tight text-ink line-clamp-2">
                           {solvedPlayer.name}
                         </span>
-                        <span className="hidden sm:inline mt-0.5 text-[11px] text-[#94A3B8]">
+                        <span className="hidden sm:inline mt-0.5 text-[11px] font-medium text-accent-text">
                           {solvedPlayer.country}
                         </span>
                       </>
                     ) : revealed ? (
                       <div className="space-y-0.5 sm:space-y-1">
-                        <div className="hidden sm:block text-[10px] font-medium text-[#94A3B8]">
-                          Examples
+                        <div className="hidden sm:block text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          Matches
                         </div>
                         {sampleMatches.map((m) => (
-                          <div key={m.id} className="text-[10px] sm:text-xs font-semibold leading-tight text-[#F59E0B]">
+                          <div
+                            key={m.id}
+                            className="text-[10px] sm:text-xs font-bold leading-tight text-gold-strong"
+                          >
                             {m.name}
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <span className="text-[10px] sm:text-xs font-medium text-[#64748B]">
-                        Tap
+                      <span className="text-[11px] sm:text-xs font-semibold text-muted">
+                        Pick player
                       </span>
                     )}
                   </button>
@@ -387,23 +392,26 @@ export const CricketGridView: React.FC = () => {
 
       {/* Finished Banner */}
       {finished && (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/[0.1] bg-[#111A2E] p-6">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-stage p-6 text-white shadow-md">
           <div>
-            <h2 className="font-display text-3xl font-bold text-[#F8FAFC]">
+            <div className="text-xs font-semibold uppercase tracking-wider text-stage-highlight">
+              Grid Complete
+            </div>
+            <h2 className="font-display mt-1 text-3xl font-bold">
               {solvedCount === 9
                 ? 'Immaculate 9/9 Grid!'
                 : revealed
                   ? 'Answers Revealed'
                   : `Finished with ${solvedCount}/9`}
             </h2>
-            <p className="mt-1 text-sm text-[#94A3B8]">
+            <p className="mt-1 text-sm text-stage-muted">
               Try a fresh randomized set of franchises and cricket criteria.
             </p>
           </div>
           <button
             type="button"
             onClick={handleNewGrid}
-            className="cursor-pointer rounded-md bg-[#F59E0B] px-5 py-2.5 text-sm font-semibold text-[#0B1120] hover:bg-[#FBBF24]"
+            className="cursor-pointer rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
           >
             Play Again
           </button>
@@ -413,46 +421,48 @@ export const CricketGridView: React.FC = () => {
       {/* Searchable Player Picker Modal */}
       {selectedCell !== null && activeRow && activeCol && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-start sm:p-4 sm:pt-20 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#121816]/50 p-0 sm:items-start sm:p-4 sm:pt-20 backdrop-blur-[2px]"
           onClick={() => setSelectedCell(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-md rounded-t-2xl sm:rounded-xl border border-white/[0.12] bg-[#111A2E] p-5 pb-safe shadow-2xl"
+            className="animate-sheet-up w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-surface p-5 pb-safe shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/[0.15] sm:hidden" />
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs text-[#94A3B8]">Select a player matching both</div>
-                <div className="mt-1 font-semibold text-[#F8FAFC]">
-                  {activeRow.label} <span className="text-[#F59E0B]">×</span> {activeCol.label}
+                <div className="text-xs font-medium text-muted">
+                  Select a player matching both
+                </div>
+                <div className="mt-1 font-display text-2xl font-bold text-ink">
+                  {activeRow.label} <span className="text-accent-text">×</span> {activeCol.label}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedCell(null)}
                 aria-label="Close player picker"
-                className="cursor-pointer rounded-md p-1.5 text-[#94A3B8] hover:bg-white/[0.06] hover:text-white"
+                className="cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-subtle hover:text-ink"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="relative mt-4">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
               <input
                 type="text"
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Type player name..."
-                className="w-full rounded-md border border-white/[0.12] bg-[#0B1120] py-2.5 pl-9 pr-3 text-base sm:text-sm text-white placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                className="w-full rounded-lg border border-input-line bg-canvas py-2.5 pl-9 pr-3 text-base sm:text-sm text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none"
               />
             </div>
 
-            <ul className="mt-3 max-h-72 divide-y divide-white/[0.05] overflow-y-auto">
+            <ul className="mt-3 max-h-72 divide-y divide-subtle overflow-y-auto">
               {searchResults.length === 0 ? (
-                <li className="py-6 text-center text-sm text-[#64748B]">No players matched.</li>
+                <li className="py-6 text-center text-sm text-muted">No players matched.</li>
               ) : (
                 searchResults.map((p) => {
                   const used = usedPlayerIds.has(p.id);
@@ -462,18 +472,20 @@ export const CricketGridView: React.FC = () => {
                         type="button"
                         disabled={used}
                         onClick={() => handleGuess(p)}
-                        className="cursor-pointer flex w-full items-center justify-between px-2 py-2.5 text-left text-sm transition-colors hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="cursor-pointer flex w-full items-center justify-between rounded-lg px-2 py-2.5 text-left text-sm transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
                           <div className="min-w-0">
-                            <div className="truncate font-medium text-[#F8FAFC]">{p.name}</div>
-                            <div className="text-xs text-[#94A3B8]">
+                            <div className="truncate font-semibold text-ink">{p.name}</div>
+                            <div className="text-xs text-muted">
                               {p.country} · {p.role}
                             </div>
                           </div>
                         </div>
-                        <span className="text-xs text-[#F59E0B]">{used ? 'Used' : 'Select'}</span>
+                        <span className="text-xs font-semibold text-accent-text">
+                          {used ? 'Used' : 'Select'}
+                        </span>
                       </button>
                     </li>
                   );
