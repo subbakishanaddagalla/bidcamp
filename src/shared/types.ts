@@ -17,13 +17,54 @@ export const MIN_SQUAD_FOR_QUALIFICATION = 18;
 
 export type RoomPhase =
   | 'LOBBY'
+  | 'RETENTION_ROOM'
   | 'LIVE'
   | 'RTM_DECISION'
+  | 'SEALED_BID'
   | 'SOLD'
   | 'UNSOLD'
   | 'PAUSED'
   | 'ROUND_BREAK'
+  | 'TRADE_WINDOW'
   | 'COMPLETED';
+
+export type SoundboardId = 'STEAL' | 'WAR_HORN' | 'BIG_MONEY' | 'OUT_OF_PURSE';
+
+export interface SoundboardEvent {
+  id: string;
+  soundId: SoundboardId;
+  label: string;
+  senderName: string;
+  teamCode: TeamCode | null;
+  createdAt: number;
+}
+
+export const SOUNDBOARD_ITEMS: { id: SoundboardId; label: string; shortLabel: string }[] = [
+  { id: 'STEAL', label: 'Steal Alert', shortLabel: 'Steal' },
+  { id: 'WAR_HORN', label: 'War Horn', shortLabel: 'Horn' },
+  { id: 'BIG_MONEY', label: 'Big Money', shortLabel: 'Big ₹' },
+  { id: 'OUT_OF_PURSE', label: 'Out of Purse!', shortLabel: 'Broke!' },
+];
+
+export const MAX_RETENTION_PICKS = 4;
+
+export function getRetentionSlabLakhs(pickIndex: number, capped: boolean): number {
+  if (!capped) return 400; // ₹4 Cr uncapped slab
+  const slabs = [1800, 1400, 1100, 1800];
+  return slabs[Math.min(slabs.length - 1, Math.max(0, pickIndex))];
+}
+
+export function getRtmCardsForRetentions(
+  retainedCount: number,
+  enableRtm: boolean,
+  format: AuctionFormat
+): number {
+  if (!enableRtm) return 0;
+  const maxTotal = format === 'EXPRESS' ? 3 : 4;
+  return Math.max(0, maxTotal - retainedCount);
+}
+
+export type AuctioneerMode = 'CLASSIC' | 'BLITZ' | 'DRAMA';
 
 export type TeamCode =
   | 'CSK'
@@ -150,6 +191,50 @@ export interface TradeProposal {
   cashFromSenderLakhs: number; // positive = sender pays cash, negative = receiver pays cash
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
   createdAt: number;
+  evaluationNote?: string;
+  fairnessScore?: number;
+  fairValueDiffLakhs?: number;
+}
+
+export interface SealedBidEntry {
+  teamCode: TeamCode;
+  managerName: string;
+  amountLakhs: number;
+  submittedAt: number;
+}
+
+export interface SealedBidState {
+  player: Player;
+  expiresAt: number;
+  remainingSec: number;
+  revealed: boolean;
+  submittedTeams: TeamCode[];
+  bids: SealedBidEntry[];
+  winnerTeam: TeamCode | null;
+  winningAmountLakhs: number;
+}
+
+export interface BiddingWarHighlight {
+  id: string;
+  playerId: string;
+  playerName: string;
+  role: PlayerRole;
+  winnerTeam: TeamCode;
+  finalPriceLakhs: number;
+  basePriceLakhs: number;
+  bidCount: number;
+  teamsInvolved: TeamCode[];
+  steps: { teamCode: TeamCode; amountLakhs: number }[];
+  endedAt: number;
+}
+
+export interface ManagerBadge {
+  id: string;
+  title: string;
+  subtitle: string;
+  teamCode: TeamCode;
+  managerName: string;
+  tone: 'gold' | 'accent' | 'crimson' | 'sky';
 }
 
 export interface AuctionReaction {
@@ -176,6 +261,7 @@ export interface AuctionSettings {
   enableRtm: boolean;
   includeAiPlayers: boolean;
   enforceMin18Rule: boolean;
+  auctioneerMode?: AuctioneerMode;
 }
 
 export interface RoomState {
@@ -213,6 +299,15 @@ export interface RoomState {
   createdAt: number;
   updatedAt: number;
   roundNumber: number;
+  sealedBid?: SealedBidState | null;
+  tradeWindowEndsAt?: number | null;
+  tradeWindowRemainingSec?: number;
+  biddingWars?: BiddingWarHighlight[];
+  badges?: ManagerBadge[];
+  sealedBidWinners?: string[];
+  retentionChoices?: Partial<Record<TeamCode, string[]>>;
+  canUndoLastLot?: boolean;
+  lastUndoLabel?: string | null;
 }
 
 export interface PublicRoomSummary {
@@ -243,21 +338,29 @@ export interface ClientToServerMessage {
     | 'room:claim_team'
     | 'room:release_team'
     | 'room:toggle_retentions'
+    | 'room:toggle_retention_pick'
     | 'room:toggle_ai_players'
     | 'room:toggle_min18_rule'
     | 'room:add_custom_player'
     | 'auction:start'
+    | 'auction:lock_retentions'
+    | 'auction:undo_last_lot'
     | 'auction:bid'
     | 'auction:rtm_decision'
     | 'auction:pause'
     | 'auction:resume'
     | 'auction:skip'
     | 'auction:start_accelerated'
+    | 'auction:start_sealed_bid'
+    | 'auction:submit_sealed_bid'
+    | 'auction:close_trade_window'
+    | 'auction:set_vibe'
     | 'auction:end'
     | 'trade:propose'
     | 'trade:respond'
     | 'chat:send'
     | 'reaction:send'
+    | 'soundboard:send'
     | 'duel:join'
     | 'duel:start'
     | 'duel:answer'
@@ -269,6 +372,8 @@ export interface ClientToServerMessage {
   displayName?: string;
   teamCode?: TeamCode;
   customAmountLakhs?: number;
+  amountLakhs?: number;
+  auctioneerMode?: AuctioneerMode;
   useRtm?: boolean;
   enabled?: boolean;
   customPlayer?: CustomPlayerInput;
@@ -282,6 +387,7 @@ export interface ClientToServerMessage {
   text?: string;
   emoji?: string;
   label?: string;
+  soundId?: SoundboardId;
   playerId?: string;
   questionIndex?: number;
 }
@@ -294,6 +400,7 @@ export interface ServerToClientMessage {
     | 'room:timer_tick'
     | 'room:chat'
     | 'room:reaction'
+    | 'room:soundboard'
     | 'room:error'
     | 'duel:state'
     | 'pong';
@@ -304,6 +411,7 @@ export interface ServerToClientMessage {
   timerEndsAt?: number | null;
   chatMessage?: ChatMessage;
   reaction?: AuctionReaction;
+  soundboard?: SoundboardEvent;
   bidEntry?: BidLogEntry;
   currentBidLakhs?: number;
   currentBidderTeam?: TeamCode | null;
@@ -419,4 +527,8 @@ export interface SavedAuctionRecord {
   topBuyName: string;
   topBuyPriceLakhs: number;
   completedAt: number;
+  badges?: string[];
+  tradesCompleted?: number;
+  rtmsUsed?: number;
+  biggestStealName?: string;
 }

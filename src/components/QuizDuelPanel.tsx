@@ -106,12 +106,12 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
   if (!duel) {
     return (
-      <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
+      <section className="mt-6 rounded-2xl border border-line bg-surface p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
+            <div className="flex items-center gap-2 text-xs font-semibold text-accent-text">
               <Users className="h-3.5 w-3.5" />
-              <span>Real-Time 1v1 Duel</span>
+              <span>Live 1v1 Duel</span>
             </div>
             <h2 className="font-display mt-1 text-3xl font-bold text-ink">
               Challenge a Friend Head-to-Head
@@ -157,7 +157,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
   const alreadyAnswered = Boolean(me?.answeredIndices.includes(duel.currentIndex));
 
   return (
-    <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
+    <section className="mt-6 rounded-2xl border border-line bg-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-4">
         <div className="flex items-center gap-3">
           <span className="font-display text-2xl font-bold text-ink">1v1 Quiz Duel</span>
@@ -209,7 +209,7 @@ export const QuizDuelPanel: React.FC<QuizDuelPanelProps> = ({ sessionId, display
 
       {duel.phase === 'PLAYING' && currentQ && (
         <div className="mt-5">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted">
+          <div className="text-xs font-medium text-muted">
             Question {duel.currentIndex + 1} of {duel.questions.length}
           </div>
           <h3 className="font-display mt-1 text-2xl font-bold text-ink">{currentQ.prompt}</h3>

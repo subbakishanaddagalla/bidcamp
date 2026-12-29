@@ -7,10 +7,9 @@ import { CreateRoomModal, type CreateRoomPayload } from './components/CreateRoom
 import { WelcomeNameModal } from './components/WelcomeNameModal.tsx';
 import { CricketGridView } from './components/CricketGridView.tsx';
 import { OddOneOutView } from './components/OddOneOutView.tsx';
-import { ThemeStudioModal } from './components/ThemeStudioModal.tsx';
 import { useTheme } from './theme/ThemeProvider.tsx';
 import { evaluateTeamSquad } from './utils/squadEvaluator.ts';
-import { setStadiumAmbience } from './utils/sound.ts';
+import { playSoundboardSting, setStadiumAmbience } from './utils/sound.ts';
 import type {
   AuctionFormat,
   AuctionReaction,
@@ -19,6 +18,7 @@ import type {
   RoomState,
   SavedAuctionRecord,
   ServerToClientMessage,
+  SoundboardEvent,
   TeamCode,
 } from './shared/types.ts';
 
@@ -88,6 +88,7 @@ export default function App() {
   const [createInitialFormat, setCreateInitialFormat] = useState<AuctionFormat>('EXPRESS');
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [reactions, setReactions] = useState<AuctionReaction[]>([]);
+  const [activeSoundboard, setActiveSoundboard] = useState<SoundboardEvent | null>(null);
   const [history, setHistory] = useState<SavedAuctionRecord[]>(loadHistory);
   const savedRoomIdsRef = useRef<Set<string>>(new Set());
 
@@ -152,6 +153,17 @@ export default function App() {
     const myEval = ranked[myRankIdx]?.ev;
     if (!myEval) return;
 
+    const myBadges = (roomState.badges ?? [])
+      .filter((b) => b.teamCode === myTeam.teamCode)
+      .map((b) => b.title);
+    const myTradesCount = roomState.trades.filter(
+      (t) => t.status === 'ACCEPTED' && (t.fromTeam === myTeam.teamCode || t.toTeam === myTeam.teamCode)
+    ).length;
+    const myRtmsUsed = myTeam.players.filter((p) => p.viaRtm).length;
+    const mySteal = [...myTeam.players]
+      .filter((p) => !p.isRetained && p.priceLakhs > 0)
+      .sort((a, b) => b.rating / (b.priceLakhs + 100) - a.rating / (a.priceLakhs + 100))[0];
+
     const record: SavedAuctionRecord = {
       id: `${roomState.roomId}-${Date.now()}`,
       roomName: roomState.roomName,
@@ -165,6 +177,10 @@ export default function App() {
       topBuyName: myEval.topBuy?.name ?? '—',
       topBuyPriceLakhs: myEval.topBuy?.priceLakhs ?? 0,
       completedAt: Date.now(),
+      badges: myBadges,
+      tradesCompleted: myTradesCount,
+      rtmsUsed: myRtmsUsed,
+      biggestStealName: mySteal?.name,
     };
 
     setHistory((prev) => {
@@ -238,15 +254,21 @@ export default function App() {
               };
             });
           } else if (msg.type === 'room:timer_tick') {
-            setRoomState((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    timerRemainingSec: msg.timerRemainingSec ?? prev.timerRemainingSec,
-                    timerEndsAt: msg.timerEndsAt ?? prev.timerEndsAt,
-                  }
-                : prev
-            );
+            setRoomState((prev) => {
+              if (!prev) return prev;
+              const nextSec = msg.timerRemainingSec ?? prev.timerRemainingSec;
+              return {
+                ...prev,
+                timerRemainingSec: nextSec,
+                timerEndsAt: msg.timerEndsAt ?? prev.timerEndsAt,
+                sealedBid:
+                  prev.phase === 'SEALED_BID' && prev.sealedBid && !prev.sealedBid.revealed
+                    ? { ...prev.sealedBid, remainingSec: nextSec }
+                    : prev.sealedBid,
+                tradeWindowRemainingSec:
+                  prev.phase === 'TRADE_WINDOW' ? nextSec : prev.tradeWindowRemainingSec,
+              };
+            });
           } else if (msg.type === 'room:chat' && msg.chatMessage) {
             setRoomState((prev) => {
               if (!prev) return prev;
@@ -259,6 +281,13 @@ export default function App() {
             window.setTimeout(() => {
               setReactions((curr) => curr.filter((r) => r.id !== incoming.id));
             }, 3200);
+          } else if (msg.type === 'room:soundboard' && msg.soundboard) {
+            const evt = msg.soundboard;
+            playSoundboardSting(evt.soundId);
+            setActiveSoundboard(evt);
+            window.setTimeout(() => {
+              setActiveSoundboard((curr) => (curr?.id === evt.id ? null : curr));
+            }, 3000);
           } else if (msg.type === 'room:error' && msg.error) {
             showToast(msg.error, 'error');
             if (msg.error.includes('not found')) {
@@ -404,17 +433,15 @@ export default function App() {
     [showToast]
   );
 
-  const hideMobileNav =
-    activeView === 'auction' &&
-    Boolean(roomState) &&
-    roomState!.phase !== 'LOBBY' &&
-    roomState!.phase !== 'COMPLETED';
+  const hideMobileNav = activeView === 'auction' && Boolean(roomState);
 
   return (
     <div className="min-h-screen bg-canvas text-ink transition-colors duration-200">
       <Navbar
         activeView={activeView}
         inActiveRoom={Boolean(roomState)}
+        activeRoomId={roomState?.roomId}
+        onLeaveRoom={handleLeaveRoom}
         managerName={displayName}
         onEditManagerName={() => setNameModalOpen(true)}
         onNavigate={(view) => {
@@ -470,6 +497,12 @@ export default function App() {
           onStartAccelerated={(nominatedUnsoldIds) =>
             sendWs({ type: 'auction:start_accelerated', nominatedUnsoldIds })
           }
+          onStartSealedBid={() => sendWs({ type: 'auction:start_sealed_bid' })}
+          onSubmitSealedBid={(amountLakhs) =>
+            sendWs({ type: 'auction:submit_sealed_bid', amountLakhs })
+          }
+          onCloseTradeWindow={() => sendWs({ type: 'auction:close_trade_window' })}
+          onSetVibe={(auctioneerMode) => sendWs({ type: 'auction:set_vibe', auctioneerMode })}
           onEndAuction={() => sendWs({ type: 'auction:end' })}
           onProposeTrade={(payload) =>
             sendWs({
@@ -483,6 +516,13 @@ export default function App() {
           onRespondTrade={(tradeId, accept) => sendWs({ type: 'trade:respond', tradeId, accept })}
           onSendChat={(text) => sendWs({ type: 'chat:send', text })}
           onSendReaction={(emoji, label) => sendWs({ type: 'reaction:send', emoji, label })}
+          activeSoundboard={activeSoundboard}
+          onSendSoundboard={(soundId) => sendWs({ type: 'soundboard:send', soundId })}
+          onToggleRetentionPick={(teamCode, playerId) =>
+            sendWs({ type: 'room:toggle_retention_pick', teamCode, playerId })
+          }
+          onLockRetentions={() => sendWs({ type: 'auction:lock_retentions' })}
+          onUndoLastLot={() => sendWs({ type: 'auction:undo_last_lot' })}
           onLeaveRoom={handleLeaveRoom}
           onPlayAgain={() => handleOpenCreate(roomState.settings.format)}
         />
@@ -524,6 +564,13 @@ export default function App() {
       />
 
       {!hideMobileNav && (
+        <footer className="mx-auto max-w-[1280px] border-t border-line px-4 pt-5 pb-24 text-center text-xs text-muted sm:px-8 md:pb-8">
+          BidCamp · Created by{' '}
+          <span className="font-semibold text-ink">Subba Kishan Addagalla</span>
+        </footer>
+      )}
+
+      {!hideMobileNav && (
         <MobileBottomNav
           activeView={activeView}
           inActiveRoom={Boolean(roomState)}
@@ -533,8 +580,6 @@ export default function App() {
           }}
         />
       )}
-
-      <ThemeStudioModal />
 
       {toast && (
         <div

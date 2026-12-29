@@ -1,9 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  BarChart3,
   Check,
   ChevronLeft,
   Flame,
+  Flashlight,
+  FlashlightOff,
   Gavel,
   ListOrdered,
   MessageSquare,
@@ -16,8 +19,11 @@ import {
   Shield,
   SkipForward,
   Smile,
+  Star,
   TrendingUp,
+  Undo2,
   Users,
+  Volume1,
   Volume2,
   VolumeX,
   Zap,
@@ -26,16 +32,22 @@ import { FRANCHISE_MAP } from '../data/teams.ts';
 import {
   ROLE_LABELS,
   SET_LABELS,
+  SOUNDBOARD_ITEMS,
   formatLakhsToCrores,
   type AuctionReaction,
   type AuctionSetId,
   type RoomState,
+  type SoundboardEvent,
+  type SoundboardId,
   type TeamCode,
   type TeamSlotState,
 } from '../shared/types.ts';
+import type { WatchlistMap } from '../utils/watchlist.ts';
 import { isSpeechSupported, speakVoicePreview } from '../utils/auctioneerVoice.ts';
+import { evaluateLiveBidValue } from '../shared/tradeValuation.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { TeamCrest } from './TeamCrest.tsx';
+import { SealedBidPanel } from './SealedBidPanel.tsx';
 import { useLiftToBid } from '../hooks/useLiftToBid.ts';
 
 const SET_CODES: Record<AuctionSetId, string> = {
@@ -56,6 +68,22 @@ const QUICK_REACTIONS = [
   { emoji: '🔨', label: 'Hammer' },
   { emoji: '💎', label: 'Steal' },
 ];
+
+function getBowlingCategory(bowlingStyle: string, setId?: AuctionSetId): 'Fast Bowler' | 'Spinner' | null {
+  const s = bowlingStyle.toLowerCase();
+  if (/fast|medium|express|sling|seam|pace|swing/.test(s)) return 'Fast Bowler';
+  if (/spin|break|orthodox|carrom|mystery|wrist|leg|off|chinaman/.test(s)) return 'Spinner';
+  if (setId === 'FAST_BOWLERS') return 'Fast Bowler';
+  if (setId === 'SPINNERS') return 'Spinner';
+  return null;
+}
+
+function getMobileRoleLabel(player: NonNullable<RoomState['currentPlayer']>): string {
+  if (player.role === 'BOWL') {
+    return getBowlingCategory(player.bowlingStyle, player.setId) ?? ROLE_LABELS.BOWL;
+  }
+  return ROLE_LABELS[player.role];
+}
 
 interface MobileAuctionLayoutProps {
   room: RoomState;
@@ -82,10 +110,17 @@ interface MobileAuctionLayoutProps {
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
+  onSubmitSealedBid?: (amountLakhs: number) => void;
   onLeaveRoom: () => void;
   onOpenQueue: () => void;
   onOpenTrade: () => void;
   onInspectTeam: (teamCode: TeamCode) => void;
+  watchlist?: WatchlistMap;
+  onToggleWatchlist?: (playerId: string) => void;
+  activeSoundboard?: SoundboardEvent | null;
+  onSendSoundboard?: (soundId: SoundboardId) => void;
+  onUndoLastLot?: () => void;
+  onOpenAnalytics?: () => void;
   muted: boolean;
   ambienceOn: boolean;
   voiceOn: boolean;
@@ -122,10 +157,17 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   onPause,
   onResume,
   onSkip,
+  onSubmitSealedBid,
   onLeaveRoom,
   onOpenQueue,
   onOpenTrade,
   onInspectTeam,
+  watchlist = {},
+  onToggleWatchlist,
+  activeSoundboard = null,
+  onSendSoundboard,
+  onUndoLastLot,
+  onOpenAnalytics,
   muted,
   ambienceOn,
   voiceOn,
@@ -171,26 +213,43 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   const ringRadius = 20;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference * (1 - timerRatio);
-  const ringColor = timerUrgent ? '#C92A2A' : timerWarn ? '#B07D12' : '#0B6B4F';
+  const ringColor = timerUrgent ? '#FF476C' : timerWarn ? '#FFD600' : '#00F0FF';
 
   const baseLakhs = currentPlayer?.basePriceLakhs ?? 0;
   const diffLakhs = hasBid ? room.currentBidLakhs - baseLakhs : 0;
   const pctGain = hasBid && baseLakhs > 0 ? Math.round((diffLakhs / baseLakhs) * 100) : 0;
 
+  const liveValue = currentPlayer
+    ? evaluateLiveBidValue(currentPlayer, room.currentBidLakhs, room.teams, room.soldHistory)
+    : null;
+  const valuePositionPct = liveValue
+    ? Math.max(
+        4,
+        Math.min(
+          96,
+          ((room.currentBidLakhs - liveValue.estimatedMinLakhs * 0.75) /
+            Math.max(100, liveValue.estimatedMaxLakhs * 1.25 - liveValue.estimatedMinLakhs * 0.75)) *
+            100
+        )
+      )
+    : 50;
+
   const statusMeta =
     room.phase === 'PAUSED'
       ? { label: 'Paused', text: 'text-stage-muted' }
-      : room.phase === 'RTM_DECISION'
-        ? { label: 'RTM decision', text: 'text-stage-gold' }
-        : room.phase === 'SOLD'
-          ? { label: 'Sold', text: 'text-stage-highlight' }
-          : room.phase === 'UNSOLD'
-            ? { label: 'Unsold', text: 'text-[#FF8A8A]' }
-            : room.timerRemainingSec <= 1
-              ? { label: 'Going twice...', text: 'text-[#FF8A8A]' }
-              : room.timerRemainingSec <= 3
-                ? { label: 'Going once...', text: 'text-stage-gold' }
-                : { label: 'Bidding open', text: 'text-stage-highlight' };
+      : room.phase === 'SEALED_BID'
+        ? { label: 'Sealed bid', text: 'text-gold' }
+        : room.phase === 'RTM_DECISION'
+          ? { label: 'RTM decision', text: 'text-stage-gold' }
+          : room.phase === 'SOLD'
+            ? { label: 'Sold', text: 'text-stage-highlight' }
+            : room.phase === 'UNSOLD'
+              ? { label: 'Unsold', text: 'text-[#FF8A8A]' }
+              : room.timerRemainingSec <= 1
+                ? { label: 'Going twice...', text: 'text-[#FF8A8A]' }
+                : room.timerRemainingSec <= 3
+                  ? { label: 'Going once...', text: 'text-stage-gold' }
+                  : { label: 'Bidding open', text: 'text-stage-highlight' };
 
   const scrollToSquadsTab = () => {
     setMobileTab('squads');
@@ -211,13 +270,13 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
       {liftToBid.flashActive && (
         <div
           aria-hidden="true"
-          className="animate-paddle-flash pointer-events-none fixed inset-0 z-50 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.95)_0%,rgba(253,224,71,0.75)_45%,rgba(11,107,79,0.35)_100%)]"
+          className="animate-paddle-flash pointer-events-none fixed inset-0 z-50 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.95)_0%,rgba(0,240,255,0.75)_45%,rgba(0,255,157,0.35)_100%)]"
         />
       )}
 
-      {/* Slim Mobile Room Header */}
+      {/* Slim Mobile Room Header (Back + Lot Title + Mute + Host Pause/Resume) */}
       <header className="sticky top-14 z-20 flex items-center justify-between gap-2 border-b border-line bg-canvas/95 px-3 py-2 backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
             onClick={onLeaveRoom}
@@ -231,7 +290,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             {setCode}
           </span>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-bold leading-tight text-ink">
               {currentSetLabel}
             </div>
@@ -243,89 +302,6 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {isSpeechSupported() && (
-            <div ref={mobileVoiceMenuRef} className="relative flex items-center">
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                aria-label={voiceOn ? 'Mute auctioneer voiceover' : 'Enable auctioneer voiceover'}
-                className={`cursor-pointer flex h-9 items-center justify-center rounded-l-lg border px-2 transition-colors ${
-                  voiceOn
-                    ? 'border-accent/50 bg-accent text-accent-ink'
-                    : 'border-line bg-surface text-muted'
-                }`}
-              >
-                {voiceOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoiceMenuOpen((o) => !o)}
-                aria-label="Choose female auctioneer voice"
-                className="cursor-pointer flex h-9 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface px-1.5 text-[10px] text-muted"
-              >
-                ▾
-              </button>
-
-              {voiceMenuOpen && (
-                <div className="absolute right-0 top-11 z-40 w-64 rounded-xl border border-line bg-surface p-3 shadow-xl">
-                  <div className="flex items-center justify-between border-b border-subtle pb-2">
-                    <span className="text-xs font-semibold text-ink">Auctioneer Voice</span>
-                    <button
-                      type="button"
-                      onClick={speakVoicePreview}
-                      className="cursor-pointer text-[11px] font-semibold text-accent-text"
-                    >
-                      Test voice
-                    </button>
-                  </div>
-                  {voices.length === 0 ? (
-                    <p className="mt-2.5 text-xs text-muted">
-                      Using default female-tuned browser voice.
-                    </p>
-                  ) : (
-                    <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                      {voices.slice(0, 12).map((v) => {
-                        const active =
-                          selectedVoiceURI === v.voiceURI ||
-                          (!selectedVoiceURI && voices[0]?.voiceURI === v.voiceURI);
-                        return (
-                          <button
-                            key={v.voiceURI}
-                            type="button"
-                            onClick={() => onSelectVoice(v.voiceURI)}
-                            className={`cursor-pointer flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
-                              active
-                                ? 'bg-accent/10 font-semibold text-accent-text'
-                                : 'text-ink hover:bg-canvas'
-                            }`}
-                          >
-                            <span className="truncate">{v.name}</span>
-                            <span className="shrink-0 font-mono text-[10px] opacity-70">
-                              {v.lang}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleAmbience}
-            aria-label={ambienceOn ? 'Turn off stadium ambience' : 'Turn on stadium ambience'}
-            className={`cursor-pointer flex h-9 w-9 items-center justify-center rounded-lg border ${
-              ambienceOn
-                ? 'border-accent/50 bg-accent text-accent-ink'
-                : 'border-line bg-surface text-muted'
-            }`}
-          >
-            <Radio className="h-4 w-4" />
-          </button>
-
           <button
             type="button"
             onClick={onToggleMute}
@@ -387,8 +363,141 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
 
       {/* Main Content Stack */}
       <div className="space-y-3 px-3">
-        {/* Active Player Spotlight — Dark Forest Broadcast Anchor */}
-        <section className="relative overflow-hidden rounded-2xl bg-stage text-white shadow-[0_8px_28px_rgba(14,31,26,0.18)]">
+        {/* Compact Stage Utility Strip (Voice, Ambience, Sets/Queue, Analytics, Host Undo) */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isSpeechSupported() && (
+              <div ref={mobileVoiceMenuRef} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={onToggleVoice}
+                  aria-label={voiceOn ? 'Mute auctioneer voiceover' : 'Enable auctioneer voiceover'}
+                  className={`cursor-pointer inline-flex h-8 items-center gap-1 rounded-l-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+                    voiceOn
+                      ? 'border-accent/50 bg-accent text-accent-ink'
+                      : 'border-line bg-surface text-muted'
+                  }`}
+                >
+                  {voiceOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+                  <span>Voice</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVoiceMenuOpen((o) => !o)}
+                  aria-label="Choose female auctioneer voice"
+                  className="cursor-pointer flex h-8 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface px-1.5 text-[10px] text-muted"
+                >
+                  ▾
+                </button>
+
+                {voiceMenuOpen && (
+                  <div className="absolute left-0 top-10 z-40 w-64 rounded-xl border border-line bg-surface p-3 shadow-xl">
+                    <div className="flex items-center justify-between border-b border-subtle pb-2">
+                      <span className="text-xs font-semibold text-ink">Auctioneer Voice</span>
+                      <button
+                        type="button"
+                        onClick={speakVoicePreview}
+                        className="cursor-pointer text-[11px] font-semibold text-accent-text"
+                      >
+                        Test voice
+                      </button>
+                    </div>
+                    {voices.length === 0 ? (
+                      <p className="mt-2.5 text-xs text-muted">
+                        Using default female-tuned browser voice.
+                      </p>
+                    ) : (
+                      <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+                        {voices.slice(0, 12).map((v) => {
+                          const active =
+                            selectedVoiceURI === v.voiceURI ||
+                            (!selectedVoiceURI && voices[0]?.voiceURI === v.voiceURI);
+                          return (
+                            <button
+                              key={v.voiceURI}
+                              type="button"
+                              onClick={() => onSelectVoice(v.voiceURI)}
+                              className={`cursor-pointer flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
+                                active
+                                  ? 'bg-accent/10 font-semibold text-accent-text'
+                                  : 'text-ink hover:bg-canvas'
+                              }`}
+                            >
+                              <span className="truncate">{v.name}</span>
+                              <span className="shrink-0 font-mono text-[10px] opacity-70">
+                                {v.lang}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleAmbience}
+              aria-label={ambienceOn ? 'Turn off stadium ambience' : 'Turn on stadium ambience'}
+              className={`cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold ${
+                ambienceOn
+                  ? 'border-accent/50 bg-accent text-accent-ink'
+                  : 'border-line bg-surface text-muted'
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5" />
+              <span>Crowd</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenQueue}
+              className="cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-semibold text-ink"
+            >
+              <ListOrdered className="h-3.5 w-3.5 text-accent-text" />
+              <span>Sets</span>
+            </button>
+
+            {onOpenAnalytics && (
+              <button
+                type="button"
+                onClick={onOpenAnalytics}
+                aria-label="Spend analytics"
+                className="cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-semibold text-ink"
+              >
+                <BarChart3 className="h-3.5 w-3.5 text-accent-text" />
+                <span>Stats</span>
+              </button>
+            )}
+          </div>
+
+          {isHost && onUndoLastLot && (
+            <button
+              type="button"
+              onClick={onUndoLastLot}
+              disabled={!room.canUndoLastLot}
+              aria-label="Undo last lot"
+              className="cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border border-gold/45 bg-gold-soft px-2.5 text-[11px] font-semibold text-gold disabled:opacity-35"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>Undo</span>
+            </button>
+          )}
+        </div>
+
+        {/* Sealed-Bid Envelope Round OR Active Player Spotlight */}
+        {room.phase === 'SEALED_BID' && room.sealedBid ? (
+          <SealedBidPanel
+            key={room.sealedBid.player.id}
+            room={room}
+            myTeam={myTeam}
+            onSubmitSealedBid={onSubmitSealedBid ?? (() => {})}
+            compact
+          />
+        ) : (
+        <section className="relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2">
             <span className="font-mono text-[11px] font-medium text-stage-muted">
               Lot {lotNum} of {room.totalPoolSize} · {setCode}
@@ -425,6 +534,39 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               </div>
             )}
 
+            {activeSoundboard && (
+              <div className="mb-2.5 flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/15 px-3 py-1.5 text-[11px] font-semibold text-gold">
+                <Volume1 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {activeSoundboard.label} · {activeSoundboard.teamCode ?? activeSoundboard.senderName}
+                </span>
+              </div>
+            )}
+
+            {currentPlayer && watchlist[currentPlayer.id] && (
+              <div
+                className={`mb-2.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-semibold ${
+                  watchlist[currentPlayer.id].maxBidLakhs &&
+                  room.currentBidLakhs > (watchlist[currentPlayer.id].maxBidLakhs ?? Infinity)
+                    ? 'border-crimson/55 bg-crimson/20 text-[#FF9B9B]'
+                    : 'border-gold/45 bg-gold/15 text-stage-gold'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Star className="h-3.5 w-3.5 shrink-0 fill-current" />
+                  {watchlist[currentPlayer.id].maxBidLakhs &&
+                  room.currentBidLakhs > (watchlist[currentPlayer.id].maxBidLakhs ?? Infinity)
+                    ? `Over your ${formatLakhsToCrores(watchlist[currentPlayer.id].maxBidLakhs!)} max!`
+                    : 'Target on block'}
+                </span>
+                {watchlist[currentPlayer.id].maxBidLakhs && (
+                  <span className="shrink-0 font-mono tabular-nums">
+                    Max {formatLakhsToCrores(watchlist[currentPlayer.id].maxBidLakhs!)}
+                  </span>
+                )}
+              </div>
+            )}
+
             {currentPlayer ? (
               <>
                 <div className="flex items-start gap-3.5">
@@ -437,18 +579,46 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                   />
 
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white">
-                      {currentPlayer.name}
-                    </h1>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <h1 className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white">
+                        {currentPlayer.name}
+                      </h1>
+                      {onToggleWatchlist && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleWatchlist(currentPlayer.id)}
+                          aria-label={watchlist[currentPlayer.id] ? 'Remove target' : 'Star target'}
+                          className={`cursor-pointer shrink-0 rounded-lg p-1.5 ${
+                            watchlist[currentPlayer.id]
+                              ? 'bg-gold/25 text-stage-gold'
+                              : 'bg-white/10 text-stage-muted'
+                          }`}
+                        >
+                          <Star
+                            className={`h-4 w-4 ${watchlist[currentPlayer.id] ? 'fill-current' : ''}`}
+                          />
+                        </button>
+                      )}
+                    </div>
 
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-stage-muted">
-                      <span>{ROLE_LABELS[currentPlayer.role]}</span>
+                      <span className="font-medium text-stage-highlight">
+                        {getMobileRoleLabel(currentPlayer)}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span className="text-white">{currentPlayer.country}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono font-semibold text-stage-gold">
                         ★ {currentPlayer.rating}
                       </span>
+                    </div>
+
+                    <div className="mt-0.5 truncate text-[11px] text-stage-muted">
+                      {currentPlayer.role === 'BOWL' || currentPlayer.role === 'AR'
+                        ? currentPlayer.bowlingStyle && currentPlayer.bowlingStyle !== 'None'
+                          ? `${currentPlayer.specialty} · ${currentPlayer.bowlingStyle}`
+                          : currentPlayer.specialty
+                        : `${currentPlayer.specialty} · ${currentPlayer.battingStyle}`}
                     </div>
 
                     <div className="mt-2.5 text-[11px] font-medium text-stage-muted">
@@ -481,8 +651,8 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <div
                   className={`mt-3 flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 ${
                     userHoldsBid
-                      ? 'bg-accent ring-1 ring-stage-highlight/50'
-                      : 'bg-white/[0.08]'
+                      ? 'bg-accent-soft ring-1 ring-accent/55'
+                      : 'bg-white/[0.07]'
                   }`}
                 >
                   {room.currentBidderTeam ? (
@@ -551,12 +721,58 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                     <div className="text-[10px] text-stage-muted">Age</div>
                   </div>
                 </div>
+
+                {/* Compact Live Value Meter */}
+                {liveValue && (room.phase === 'LIVE' || room.phase === 'PAUSED') && (
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/30 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span
+                        className={`font-semibold ${
+                          liveValue.verdict === 'STEAL'
+                            ? 'text-stage-highlight'
+                            : liveValue.verdict === 'OVERPAY'
+                              ? 'text-[#FF8A8A]'
+                              : 'text-stage-gold'
+                        }`}
+                      >
+                        {liveValue.verdict === 'STEAL'
+                          ? 'Steal zone'
+                          : liveValue.verdict === 'OVERPAY'
+                            ? 'Overpay zone'
+                            : 'Fair value'}
+                      </span>
+                      <span className="font-mono tabular-nums text-stage-muted">
+                        Est. {formatLakhsToCrores(liveValue.estimatedMinLakhs)} –{' '}
+                        {formatLakhsToCrores(liveValue.estimatedMaxLakhs)}
+                      </span>
+                    </div>
+                    <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="absolute inset-y-0 left-0 w-1/3 bg-emerald-400/55"
+                        aria-hidden="true"
+                      />
+                      <div
+                        className="absolute inset-y-0 left-1/3 w-1/3 bg-amber-400/55"
+                        aria-hidden="true"
+                      />
+                      <div
+                        className="absolute inset-y-0 right-0 w-1/3 bg-rose-400/55"
+                        aria-hidden="true"
+                      />
+                      <div
+                        className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#070b14] bg-white shadow transition-all duration-300"
+                        style={{ left: `${valuePositionPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               <div className="py-10 text-center text-sm text-stage-muted">Preparing next lot...</div>
             )}
           </div>
         </section>
+        )}
 
         {/* RTM Decision Card */}
         {room.phase === 'RTM_DECISION' && room.pendingRtm && (
@@ -577,7 +793,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => onRtmDecision(true)}
-                  className="cursor-pointer min-h-[44px] rounded-xl bg-gold text-sm font-semibold text-white"
+                  className="cursor-pointer min-h-[44px] rounded-xl bg-gold text-sm font-bold text-[#050811] active:scale-[0.98]"
                 >
                   Use RTM
                 </button>
@@ -599,7 +815,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
 
         {/* Your Purse Summary Card */}
         {myTeam ? (
-          <section className="rounded-2xl bg-surface p-4 shadow-[0_2px_10px_rgba(18,24,22,0.06)]">
+          <section className="rounded-2xl border border-line bg-surface p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <TeamCrest teamCode={myTeam.teamCode} size="xs" className="!h-6 !w-6 !rounded-md" />
@@ -675,7 +891,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             </div>
           </section>
         ) : (
-          <section className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-3.5 shadow-[0_2px_10px_rgba(18,24,22,0.06)]">
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5">
             <div>
               <div className="text-sm font-bold text-ink">Spectating</div>
               <div className="text-xs text-muted">Tap any franchise logo above to join.</div>
@@ -693,7 +909,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
         {/* Inline Quick Tab Panel */}
         <section
           ref={tabsRef}
-          className="scroll-mt-32 rounded-2xl bg-surface p-3.5 shadow-[0_2px_10px_rgba(18,24,22,0.06)]"
+          className="scroll-mt-32 rounded-2xl border border-line bg-surface p-3.5"
         >
           <div className="grid grid-cols-4 gap-1 rounded-xl bg-subtle p-1">
             {[
@@ -889,30 +1105,50 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
       </div>
 
       {/* Sticky Mobile Bottom Bidding Dock */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-line bg-white/96 px-3 pt-2.5 pb-safe backdrop-blur-md shadow-[0_-8px_24px_rgba(18,24,22,0.08)]">
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-line bg-surface/96 px-3 pt-2.5 pb-safe backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.5)]">
         {reactOpen && (
-          <div className="mb-2 flex items-center justify-between gap-1 rounded-xl border border-line bg-canvas px-2 py-1.5">
-            {QUICK_REACTIONS.map((r) => (
-              <button
-                key={r.label}
-                type="button"
-                onClick={() => {
-                  onSendReaction(r.emoji, r.label);
-                  setReactOpen(false);
-                }}
-                className="cursor-pointer flex flex-1 flex-col items-center justify-center rounded-lg py-1 text-xs text-ink active:bg-subtle"
-              >
-                <span className="text-lg leading-none">{r.emoji}</span>
-                <span className="mt-0.5 text-[9px] text-muted">{r.label}</span>
-              </button>
-            ))}
+          <div className="mb-2 space-y-1.5 rounded-xl border border-line bg-canvas px-2 py-2">
+            <div className="flex items-center justify-between gap-1">
+              {QUICK_REACTIONS.map((r) => (
+                <button
+                  key={r.label}
+                  type="button"
+                  onClick={() => {
+                    onSendReaction(r.emoji, r.label);
+                    setReactOpen(false);
+                  }}
+                  className="cursor-pointer flex flex-1 flex-col items-center justify-center rounded-lg py-1 text-xs text-ink active:bg-subtle"
+                >
+                  <span className="text-lg leading-none">{r.emoji}</span>
+                  <span className="mt-0.5 text-[9px] text-muted">{r.label}</span>
+                </button>
+              ))}
+            </div>
+            {onSendSoundboard && (
+              <div className="grid grid-cols-4 gap-1 border-t border-subtle pt-1.5">
+                {SOUNDBOARD_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSendSoundboard(item.id);
+                      setReactOpen(false);
+                    }}
+                    className="cursor-pointer inline-flex items-center justify-center gap-1 rounded-lg bg-gold-soft px-1.5 py-1.5 text-[10px] font-semibold text-gold active:bg-gold/25"
+                  >
+                    <Volume1 className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{item.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* Optional 90° Lift-to-Bid Toggle Bar */}
         {myTeam && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-canvas px-2.5 py-1.5">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <Zap
                 className={`h-3.5 w-3.5 shrink-0 ${
                   liftToBid.enabled ? 'text-accent-text' : 'text-muted'
@@ -921,7 +1157,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-[11px] font-semibold leading-tight text-ink">
-                    90° Lift to Bid · Flash
+                    90° Lift to Bid
                   </span>
                   {liftToBid.enabled && liftToBid.tiltAngle !== null && (
                     <span
@@ -938,29 +1174,52 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <div className="truncate text-[10px] leading-tight text-muted">
                   {liftToBid.statusMessage
                     ? liftToBid.statusMessage
-                    : 'Hold phone down, tilt to 90° to bid'}
+                    : liftToBid.torchEnabled
+                      ? 'Hold down, lift to 90° · Torch on'
+                      : 'Hold down, lift to 90° · Torch off'}
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={liftToBid.enabled}
-              aria-label="Toggle 90 degree lift to bid and flash"
-              onClick={() => void liftToBid.toggle()}
-              className={`cursor-pointer relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                liftToBid.enabled
-                  ? 'border-accent bg-accent'
-                  : 'border-input-line bg-subtle'
-              }`}
-            >
-              <span
-                className={`inline-block h-4.5 w-4.5 transform rounded-full bg-surface shadow-sm transition-transform ${
-                  liftToBid.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={liftToBid.torchEnabled}
+                aria-label={liftToBid.torchEnabled ? 'Turn off tilt torch' : 'Turn on tilt torch'}
+                onClick={() => void liftToBid.toggleTorch()}
+                className={`cursor-pointer inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-semibold transition-colors active:scale-95 ${
+                  liftToBid.torchEnabled
+                    ? 'border-gold/50 bg-gold-soft text-gold'
+                    : 'border-line bg-subtle text-muted hover:text-ink'
                 }`}
-              />
-            </button>
+              >
+                {liftToBid.torchEnabled ? (
+                  <Flashlight className="h-3 w-3 shrink-0" />
+                ) : (
+                  <FlashlightOff className="h-3 w-3 shrink-0" />
+                )}
+                <span>{liftToBid.torchEnabled ? 'Torch' : 'Off'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={liftToBid.enabled}
+                aria-label="Toggle 90 degree lift to bid"
+                onClick={() => void liftToBid.toggle()}
+                className={`cursor-pointer relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  liftToBid.enabled
+                    ? 'border-accent bg-accent'
+                    : 'border-input-line bg-subtle'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-surface shadow-sm transition-transform ${
+                    liftToBid.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         )}
 
@@ -973,7 +1232,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 cy="24"
                 r={ringRadius}
                 fill="none"
-                stroke="#EAE8E0"
+                stroke="rgba(255, 255, 255, 0.12)"
                 strokeWidth="3.5"
               />
               <circle
@@ -998,7 +1257,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             </span>
           </div>
 
-          {userHoldsBid ? (
+          {room.phase === 'SEALED_BID' ? (
+            <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl border border-gold/40 bg-gold-soft px-4 text-[14px] font-bold text-gold">
+              <span>Sealed-bid round active above</span>
+            </div>
+          ) : userHoldsBid ? (
             <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl bg-stage px-4 text-[14px] font-bold text-white">
               <Check className="h-4.5 w-4.5 stroke-[2.6] text-stage-highlight" />
               <span className="truncate">You hold the bid</span>
@@ -1008,7 +1271,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               type="button"
               disabled={!myBidEligibility.canBid}
               onClick={() => onBid()}
-              className="cursor-pointer flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[15px] font-bold text-accent-ink shadow-sm transition-colors hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-subtle disabled:text-[#7D8581] disabled:shadow-none"
+              className="cursor-pointer flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[15px] font-bold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted"
             >
               <Gavel className="h-4.5 w-4.5 shrink-0" />
               <span className="truncate">

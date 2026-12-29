@@ -523,3 +523,57 @@ export function playReactionPop(): void {
   osc.start(now);
   osc.stop(now + 0.1);
 }
+
+export function playSoundboardSting(soundId: 'STEAL' | 'WAR_HORN' | 'BIG_MONEY' | 'OUT_OF_PURSE'): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const tone = (
+    freq: number,
+    endFreq: number,
+    offset: number,
+    dur: number,
+    type: OscillatorType,
+    vol: number
+  ) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now + offset);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + offset + dur);
+    }
+    gain.gain.setValueAtTime(0.001, now + offset);
+    gain.gain.linearRampToValueAtTime(vol, now + offset + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + dur + 0.02);
+  };
+
+  if (soundId === 'STEAL') {
+    // Crisp high-alert double chime
+    tone(784, 1046, 0, 0.14, 'triangle', 0.12);
+    tone(1046, 1318, 0.11, 0.18, 'triangle', 0.11);
+    tone(1568, 1568, 0.22, 0.22, 'sine', 0.09);
+  } else if (soundId === 'WAR_HORN') {
+    // Low stadium brass horn blast
+    tone(146.8, 146.8, 0, 0.65, 'sawtooth', 0.09);
+    tone(220, 220, 0.01, 0.64, 'sawtooth', 0.07);
+    tone(146.8, 140, 0.58, 0.25, 'triangle', 0.06);
+  } else if (soundId === 'BIG_MONEY') {
+    // Sparkling cash-register arpeggio
+    tone(523.25, 523.25, 0, 0.1, 'sine', 0.11);
+    tone(659.25, 659.25, 0.07, 0.1, 'sine', 0.11);
+    tone(783.99, 783.99, 0.14, 0.12, 'sine', 0.11);
+    tone(1046.5, 1046.5, 0.22, 0.28, 'triangle', 0.12);
+  } else if (soundId === 'OUT_OF_PURSE') {
+    // Playful descending sad trombone slide
+    tone(311.1, 293.7, 0, 0.22, 'sawtooth', 0.075);
+    tone(293.7, 277.2, 0.23, 0.22, 'sawtooth', 0.075);
+    tone(277.2, 233.1, 0.46, 0.42, 'sawtooth', 0.08);
+  }
+}
+

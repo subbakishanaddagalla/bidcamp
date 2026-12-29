@@ -12,10 +12,10 @@ interface PlayerAvatarProps {
 }
 
 const ROLE_RING: Record<PlayerRole, string> = {
-  BAT: 'from-[#17332A] to-[#0E1F1A] border-[#121816]/15',
-  BOWL: 'from-[#2A2330] to-[#0E1F1A] border-[#121816]/15',
-  AR: 'from-[#123629] to-[#0E1F1A] border-[#0B6B4F]/30',
-  WK: 'from-[#332915] to-[#0E1F1A] border-[#B07D12]/35',
+  BAT: 'from-[#0e1d2e] to-[#06090F] border-accent/20',
+  BOWL: 'from-[#22132e] to-[#06090F] border-accent/20',
+  AR: 'from-[#0b291e] to-[#06090F] border-accent/20',
+  WK: 'from-[#2e230b] to-[#06090F] border-accent/20',
 };
 
 const ROLE_BADGE_COLORS: Record<PlayerRole, string> = {
@@ -144,8 +144,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           <defs>
             <linearGradient id={bgGradId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor={primaryHex} stopOpacity="0.46" />
-              <stop offset="55%" stopColor="#142922" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#0E1F1A" stopOpacity="1" />
+              <stop offset="55%" stopColor="#0d1527" stopOpacity="0.92" />
+              <stop offset="100%" stopColor="#06090F" stopOpacity="1" />
             </linearGradient>
             <linearGradient id={jerseyGradId} x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor={primaryHex} stopOpacity="0.95" />
@@ -205,7 +205,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 
         {showCardDetails && (
           <span
-            className="absolute right-1.5 top-1.5 rounded bg-[#0E1F1A]/85 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider"
+            className="absolute right-1.5 top-1.5 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider"
             style={{ color: ROLE_BADGE_COLORS[displayRole] }}
           >
             {displayRole}

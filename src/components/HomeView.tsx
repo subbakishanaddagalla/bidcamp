@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Play, Users, Grid3X3, HelpCircle, Trophy, Palette } from 'lucide-react';
+import { ArrowRight, Play, Users, Grid3X3, HelpCircle, Trophy } from 'lucide-react';
 import type {
   AuctionFormat,
   PublicRoomSummary,
@@ -11,7 +11,6 @@ import { TeamCrest } from './TeamCrest.tsx';
 import type { AppView } from './Navbar.tsx';
 import { IPL_PLAYERS, PLAYERS } from '../data/players.ts';
 import { DEFAULT_TEAM_ORDER, FRANCHISE_MAP } from '../data/teams.ts';
-import { THEME_PRESETS } from '../theme/themeConfig.ts';
 import { useTheme } from '../theme/ThemeProvider.tsx';
 
 const HERO_IMG = '/src/assets/images/stadium_hero_banner_1798376082559.jpg';
@@ -39,8 +38,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onJoinRoomCode,
   onNavigate,
 }) => {
-  const { prefs, setTheme, syncTeamAccent, openStudio } = useTheme();
+  const { syncTeamAccent } = useTheme();
   const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [startingSolo, setStartingSolo] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState<AuctionFormat>('MEGA');
   const [highlightTeam, setHighlightTeam] = useState<TeamCode>('RCB');
@@ -48,7 +48,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = joinCode.trim().toUpperCase();
-    if (!cleaned) return;
+    if (cleaned.length < 4) {
+      setJoinError('Enter a valid room code (4–8 characters).');
+      return;
+    }
+    setJoinError(null);
     onJoinRoomCode(cleaned);
   };
 
@@ -147,7 +151,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <main className="mx-auto max-w-[1320px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8 md:pb-20">
       {/* Stadium Stage Hero Anchor */}
-      <section className="relative overflow-hidden rounded-2xl bg-stage text-white shadow-[0_12px_36px_rgba(14,31,26,0.20)] transition-colors duration-200">
+      <section className="relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_18px_48px_rgba(0,0,0,0.45)] transition-colors duration-200">
         <div className="pointer-events-none absolute inset-0">
           <img
             src={HERO_IMG}
@@ -192,6 +196,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <p className="mt-4 max-w-lg text-sm leading-relaxed text-stage-muted sm:text-base">
                 Run real-time mock IPL auctions with friends or smart AI managers. Manage your ₹120 Cr purse, defend players with RTM cards, and build a winning XI.
               </p>
+
+              <p className="mt-2.5 text-xs font-medium text-stage-muted">
+                Created by{' '}
+                <span className="font-semibold text-white">Subba Kishan Addagalla</span>
+              </p>
             </div>
 
             <div className="mt-8 space-y-4">
@@ -220,23 +229,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
               <form
                 onSubmit={handleJoinSubmit}
-                className="flex max-w-sm items-center gap-2 pt-3 border-t border-white/15"
+                className="max-w-sm pt-3 border-t border-white/12"
               >
-                <input
-                  type="text"
-                  maxLength={8}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="Enter room code"
-                  aria-label="Room code"
-                  className="font-mono min-h-[44px] w-full rounded-lg border border-white/20 bg-white/10 px-3.5 text-sm uppercase tracking-widest text-white placeholder-white/60 focus:border-stage-highlight focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 rounded-lg bg-white px-4 text-sm font-semibold text-[#121816] transition-colors hover:bg-[#EAE8E0]"
-                >
-                  Join
-                </button>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={joinCode}
+                    onChange={(e) => {
+                      setJoinCode(e.target.value.toUpperCase());
+                      if (joinError) setJoinError(null);
+                    }}
+                    placeholder="Enter room code"
+                    aria-label="Room code"
+                    className="font-mono min-h-[44px] w-full rounded-lg border border-white/18 bg-white/[0.07] px-3.5 text-sm uppercase tracking-widest text-white placeholder-white/45 transition-colors focus:border-accent focus:bg-white/[0.11] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 rounded-lg bg-white px-4 text-sm font-semibold text-[#06090F] transition-colors hover:bg-slate-200 active:scale-[0.98]"
+                  >
+                    Join
+                  </button>
+                </div>
+                {joinError && (
+                  <p className="mt-1.5 text-xs font-medium text-crimson-strong">{joinError}</p>
+                )}
               </form>
             </div>
           </div>
@@ -296,8 +313,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Interactive Franchise + Quick Matchday Theme Bar */}
-      <section aria-label="Franchises and Theme" className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* Interactive Franchise Quick Spotlight Bar */}
+      <section aria-label="Franchise Spotlight" className="mt-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {DEFAULT_TEAM_ORDER.map((code) => {
             const franchise = FRANCHISE_MAP[code];
@@ -322,50 +339,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             );
           })}
         </div>
-
-        {/* Instant Matchday Theme Swatch Bar */}
-        <div className="flex shrink-0 items-center gap-1.5 self-start rounded-xl bg-subtle/80 p-1 lg:self-auto">
-          {THEME_PRESETS.map((preset) => {
-            const active = prefs.theme === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => setTheme(preset.id)}
-                title={`Switch to ${preset.name}`}
-                aria-label={`Switch to ${preset.name}`}
-                className={`cursor-pointer inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all active:scale-95 ${
-                  active ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-3 w-3 rounded-full border border-black/15"
-                  style={{
-                    background: `linear-gradient(135deg, ${preset.swatches.canvas} 50%, ${preset.swatches.accent} 50%)`,
-                  }}
-                />
-                <span className="hidden sm:inline whitespace-nowrap">
-                  {preset.id === 'daylight'
-                    ? 'Day'
-                    : preset.id === 'night'
-                      ? 'Night'
-                      : preset.id === 'sunset'
-                        ? 'Sunset'
-                        : 'Test'}
-                </span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={openStudio}
-            title="Customize colors & effects"
-            className="cursor-pointer inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-accent-text transition-colors hover:bg-surface"
-          >
-            <Palette className="h-3.5 w-3.5" />
-            <span className="whitespace-nowrap">More</span>
-          </button>
+        <div className="hidden sm:flex shrink-0 items-center gap-1.5 text-xs text-muted">
+          <span>Select a team to preview its colors</span>
         </div>
       </section>
 
@@ -441,7 +416,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Selected Format Card */}
-          <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-7 lg:col-span-5">
+          <div className="rounded-2xl border border-line bg-surface p-6 sm:p-7 lg:col-span-5">
             <div className="flex items-baseline justify-between gap-2 border-b border-subtle pb-4">
               <span className="text-xs font-semibold text-accent-text">
                 {activeFormat.index}. {activeFormat.title}
@@ -502,7 +477,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Editorial 2-Column Feature Cards */}
       <section className="mt-12 grid gap-6 lg:grid-cols-2 sm:mt-14">
         {/* Live Rooms */}
-        <div className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+        <div className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-colors hover:border-input-line">
           <div className="relative h-52 overflow-hidden bg-subtle">
             <img
               src={GAVEL_IMG}
@@ -548,7 +523,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Mini-Games */}
-        <div className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+        <div className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-colors hover:border-input-line">
           <div className="relative h-52 overflow-hidden bg-subtle">
             <img
               src={GRID_IMG}
@@ -592,65 +567,105 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Recent Standings Table */}
-      {history.length > 0 && (
-        <section className="mt-12 sm:mt-14">
-          <div className="flex items-center gap-2.5">
-            <Trophy className="h-5 w-5 text-gold" />
-            <h2 className="font-display text-3xl font-bold tracking-wide text-ink">
-              Recent Auction Standings
-            </h2>
-          </div>
-          <div className="mt-5 overflow-x-auto rounded-2xl border border-line bg-surface shadow-sm">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="border-b border-subtle text-xs font-semibold text-muted">
-                <tr>
-                  <th className="px-5 py-3.5">Franchise</th>
-                  <th className="px-5 py-3.5">Room</th>
-                  <th className="px-5 py-3.5">Rank</th>
-                  <th className="px-5 py-3.5">Score</th>
-                  <th className="px-5 py-3.5">Top Buy</th>
-                  <th className="px-5 py-3.5 text-right">Purse Left</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">
-                {history.slice(0, 6).map((rec) => (
-                  <tr key={rec.id} className="hover:bg-surface-alt">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <TeamCrest teamCode={rec.userTeamCode} size="xs" />
-                        <span className="font-semibold text-ink">{rec.userTeamCode}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-ink">
-                      {rec.roomName}
-                      <span className="mx-1.5 text-muted">·</span>
-                      <span className="text-xs text-muted">{rec.format}</span>
-                    </td>
-                    <td className="tabular-nums px-5 py-3.5 font-mono text-ink">
-                      #{rec.userRank} / {rec.totalTeams}
-                    </td>
-                    <td className="tabular-nums px-5 py-3.5 font-mono font-semibold text-gold">
-                      {rec.userScore}
-                    </td>
-                    <td className="px-5 py-3.5 text-ink">
-                      {rec.topBuyName}
-                      {rec.topBuyPriceLakhs > 0 && (
-                        <span className="tabular-nums ml-1.5 font-mono text-xs text-muted">
-                          {formatLakhsToCrores(rec.topBuyPriceLakhs)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="tabular-nums px-5 py-3.5 text-right font-mono font-semibold text-accent-text">
-                      {formatLakhsToCrores(rec.purseLeftLakhs)}
-                    </td>
+      {/* Hall of Fame & Recent Standings Table */}
+      {history.length > 0 && (() => {
+        const titlesWon = history.filter((r) => r.userRank === 1).length;
+        const bestScore = Math.max(...history.map((r) => r.userScore));
+        const totalBadges = history.reduce((sum, r) => sum + (r.badges?.length ?? 0), 0);
+        return (
+          <section className="mt-12 sm:mt-14">
+            <div className="flex items-center gap-2.5">
+              <Trophy className="h-5 w-5 text-gold" />
+              <h2 className="font-display text-3xl font-bold tracking-wide text-ink">
+                Hall of Fame &amp; Standings
+              </h2>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-2xl border border-line bg-surface p-4">
+                <div className="text-xs text-muted">Auctions Played</div>
+                <div className="font-display mt-1 text-3xl font-bold tabular-nums text-ink">
+                  {history.length}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-line bg-surface p-4">
+                <div className="text-xs text-muted">Titles Won (#1)</div>
+                <div className="font-display mt-1 text-3xl font-bold tabular-nums text-gold">
+                  {titlesWon}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-line bg-surface p-4">
+                <div className="text-xs text-muted">Best Squad Score</div>
+                <div className="font-display mt-1 text-3xl font-bold tabular-nums text-accent-text">
+                  {bestScore}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-line bg-surface p-4">
+                <div className="text-xs text-muted">Badges Earned</div>
+                <div className="font-display mt-1 text-3xl font-bold tabular-nums text-ink">
+                  {totalBadges}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-line bg-surface">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-subtle text-xs font-semibold text-muted">
+                  <tr>
+                    <th className="px-5 py-3.5">Franchise</th>
+                    <th className="px-5 py-3.5">Room</th>
+                    <th className="px-5 py-3.5">Rank</th>
+                    <th className="px-5 py-3.5">Score</th>
+                    <th className="px-5 py-3.5">Top Buy</th>
+                    <th className="px-5 py-3.5 text-right">Purse Left</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+                </thead>
+                <tbody className="divide-y divide-divider">
+                  {history.slice(0, 6).map((rec) => (
+                    <tr key={rec.id} className="hover:bg-surface-alt">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <TeamCrest teamCode={rec.userTeamCode} size="xs" />
+                          <span className="font-semibold text-ink">{rec.userTeamCode}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 text-ink">
+                        <div>
+                          {rec.roomName}
+                          <span className="mx-1.5 text-muted">·</span>
+                          <span className="text-xs text-muted">{rec.format}</span>
+                        </div>
+                        {rec.badges && rec.badges.length > 0 && (
+                          <div className="mt-0.5 text-[11px] font-medium text-gold">
+                            {rec.badges.slice(0, 2).join(' · ')}
+                          </div>
+                        )}
+                      </td>
+                      <td className="tabular-nums px-5 py-3.5 font-mono text-ink">
+                        #{rec.userRank} / {rec.totalTeams}
+                      </td>
+                      <td className="tabular-nums px-5 py-3.5 font-mono font-semibold text-gold">
+                        {rec.userScore}
+                      </td>
+                      <td className="px-5 py-3.5 text-ink">
+                        {rec.topBuyName}
+                        {rec.topBuyPriceLakhs > 0 && (
+                          <span className="tabular-nums ml-1.5 font-mono text-xs text-muted">
+                            {formatLakhsToCrores(rec.topBuyPriceLakhs)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="tabular-nums px-5 py-3.5 text-right font-mono font-semibold text-accent-text">
+                        {formatLakhsToCrores(rec.purseLeftLakhs)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
     </main>
   );
 };

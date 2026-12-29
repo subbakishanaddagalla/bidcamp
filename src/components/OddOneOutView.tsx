@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, RotateCcw, Trophy, CheckCircle2, XCircle } from 'lucide-react';
 import { PLAYERS } from '../data/players.ts';
 import { FRANCHISE_MAP } from '../data/teams.ts';
@@ -197,12 +197,34 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
     setQuestion(generateQuestion(empty));
   };
 
+  useEffect(() => {
+    if (mode !== 'solo' || completed) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+      if (!pickedId) {
+        const idx = Number.parseInt(e.key, 10) - 1;
+        if (idx >= 0 && idx < question.options.length) {
+          e.preventDefault();
+          handlePick(question.options[idx]);
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   return (
     <main className="mx-auto max-w-[820px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
       <div className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-accent-text">
-            Trivia Challenge · 10 Rounds
+          <div className="text-xs font-semibold text-accent-text">
+            10-Round IPL Trivia
           </div>
           <h1 className="font-display mt-1 text-4xl font-bold tracking-tight text-ink sm:text-5xl">
             Odd One Out
@@ -257,29 +279,37 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
       ) : (
         <>
           {/* HUD */}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-surface px-5 py-3.5 text-sm shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
-            <div className="flex items-center gap-6">
-              <div>
-                <span className="text-xs font-medium text-muted">Round </span>
-                <span className="tabular-nums font-mono font-bold text-ink">
-                  {round}/{TOTAL_ROUNDS}
+          <div className="mt-6 rounded-xl border border-line bg-surface px-5 py-3.5 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-6">
+                <div>
+                  <span className="text-xs font-medium text-muted">Round </span>
+                  <span className="tabular-nums font-mono font-bold text-ink">
+                    {round}/{TOTAL_ROUNDS}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-muted">Score </span>
+                  <span className="tabular-nums font-mono font-bold text-accent-text">{score}</span>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-muted">Streak </span>
+                  <span className="tabular-nums font-mono font-bold text-gold">{streak}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-muted">
+                <Trophy className="h-3.5 w-3.5 text-gold" />
+                <span>
+                  Best Streak <strong className="font-mono text-ink">{bestStreak}</strong>
                 </span>
               </div>
-              <div>
-                <span className="text-xs font-medium text-muted">Score </span>
-                <span className="tabular-nums font-mono font-bold text-accent-text">{score}</span>
-              </div>
-              <div>
-                <span className="text-xs font-medium text-muted">Streak </span>
-                <span className="tabular-nums font-mono font-bold text-gold">{streak}</span>
-              </div>
             </div>
-
-            <div className="flex items-center gap-1.5 text-xs text-muted">
-              <Trophy className="h-3.5 w-3.5 text-gold" />
-              <span>
-                Best Streak <strong className="font-mono text-ink">{bestStreak}</strong>
-              </span>
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+              <div
+                className="h-full rounded-full bg-accent transition-all duration-300"
+                style={{ width: `${Math.round(((pickedId ? round : round - 1) / TOTAL_ROUNDS) * 100)}%` }}
+              />
             </div>
           </div>
 
@@ -305,13 +335,18 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
               </button>
             </div>
           ) : (
-            <section className="mt-6 rounded-2xl bg-surface p-6 shadow-[0_2px_12px_rgba(18,24,22,0.06)] sm:p-8">
-              <h2 className="font-display text-2xl font-bold leading-snug text-ink sm:text-3xl">
-                {question.prompt}
-              </h2>
+            <section className="mt-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+              <div className="flex items-start justify-between gap-4">
+                <h2 className="font-display text-2xl font-bold leading-snug text-ink sm:text-3xl">
+                  {question.prompt}
+                </h2>
+                <span className="hidden sm:inline shrink-0 text-[11px] text-muted">
+                  Keys 1–4
+                </span>
+              </div>
 
               <div className="mt-6 grid gap-3.5 sm:grid-cols-2">
-                {question.options.map((player) => {
+                {question.options.map((player, idx) => {
                   const isPicked = pickedId === player.id;
                   const isOdd = player.id === question.oddPlayerId;
                   const showResult = pickedId !== null;
@@ -334,6 +369,9 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
                     >
                       <div className="flex w-full items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
+                          <span className="hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-canvas font-mono text-[11px] font-semibold text-muted">
+                            {idx + 1}
+                          </span>
                           <PlayerAvatar
                             playerId={player.id}
                             name={player.name}
@@ -347,7 +385,7 @@ export const OddOneOutView: React.FC<OddOneOutViewProps> = ({ sessionId, display
                             <div className="mt-0.5 text-xs text-muted">
                               {showResult
                                 ? `${player.country} · ${ROLE_LABELS[player.role]} · ${player.franchises.join(', ')}`
-                                : 'Tap to select'}
+                                : 'Select player'}
                             </div>
                           </div>
                         </div>

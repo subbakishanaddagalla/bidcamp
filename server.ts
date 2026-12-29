@@ -9,23 +9,32 @@ import {
   AuctionFormat,
   AuctionReaction,
   AuctionSettings,
+  AuctioneerMode,
   BidLogEntry,
   BidWarState,
+  BiddingWarHighlight,
   BoughtPlayer,
   ChatMessage,
   ClientToServerMessage,
   CustomPlayerInput,
   DuelQuestion,
   DuelRoomState,
+  MAX_RETENTION_PICKS,
   Player,
   PublicRoomSummary,
   RoomState,
+  SOUNDBOARD_ITEMS,
+  SealedBidEntry,
   ServerToClientMessage,
+  SoundboardEvent,
+  SoundboardId,
   TeamCode,
   TeamSlotState,
   TradeProposal,
   formatCompactCurrency,
   getNextBidLakhs,
+  getRetentionSlabLakhs,
+  getRtmCardsForRetentions,
 } from './src/shared/types.ts';
 import { DEFAULT_TEAM_ORDER, FRANCHISE_MAP } from './src/data/teams.ts';
 import { PLAYER_PHOTO_URLS } from './src/data/playerPhotoMap.ts';
@@ -35,6 +44,12 @@ import {
   PLAYER_MAP,
   buildAuctionQueue,
 } from './src/data/players.ts';
+import { computePersonalityMultiplier, getFranchisePersonality } from './src/shared/franchiseAI.ts';
+import {
+  computeManagerBadges,
+  estimatePlayerMarketValue,
+  validateAndEvaluateTrade,
+} from './src/shared/tradeValuation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,6 +75,25 @@ interface InternalClient {
   displayName: string;
 }
 
+interface CompletedLotSnapshot {
+  label: string;
+  teams: TeamSlotState[];
+  queueIds: string[];
+  totalPoolSize: number;
+  currentPlayerIndex: number;
+  currentPlayer: Player | null;
+  currentBidLakhs: number;
+  currentBidderTeam: TeamCode | null;
+  previousBidderTeam: TeamCode | null;
+  unsoldIds: string[];
+  soldHistory: BoughtPlayer[];
+  biddingWars: BiddingWarHighlight[];
+  sealedBidWinners: string[];
+  lastSale: RoomState['lastSale'];
+  acceleratedStarted: boolean;
+  roundNumber: number;
+}
+
 interface InternalRoom {
   state: RoomState;
   clients: Set<InternalClient>;
@@ -69,6 +103,10 @@ interface InternalRoom {
   phaseTransitionAt: number | null;
   rtmAiDecisionAt: number | null;
   recentBidders: TeamCode[];
+  currentLotBidSteps: { teamCode: TeamCode; amountLakhs: number }[];
+  sealedRevealActionAt: number | null;
+  lastCompletedLotSnapshot: CompletedLotSnapshot | null;
+  lastSoundboardAt: Map<string, number>;
 }
 
 interface InternalDuel {
@@ -181,6 +219,105 @@ function applyRetentionsToRoom(room: InternalRoom, enabled: boolean): void {
   state.currentPlayerIndex = 0;
 }
 
+function seedRetentionChoices(room: InternalRoom): void {
+  const { state } = room;
+  const choices: Partial<Record<TeamCode, string[]>> = {};
+  for (const team of state.teams) {
+    const preset = FRANCHISE_RETENTIONS[team.teamCode] ?? [];
+    choices[team.teamCode] = preset
+      .map((r) => r.playerId)
+      .filter((id) => Boolean(PLAYER_MAP[id]))
+      .slice(0, MAX_RETENTION_PICKS);
+  }
+  state.retentionChoices = choices;
+}
+
+function applyCustomRetentionChoices(room: InternalRoom): void {
+  const { state } = room;
+  const basePurse = state.settings.initialPurseLakhs;
+  const retainedIds = new Set<string>();
+  const choices = state.retentionChoices ?? {};
+
+  for (const team of state.teams) {
+    team.players = [];
+    team.purseLakhs = basePurse;
+    const rawPicks = (choices[team.teamCode] ?? []).slice(0, MAX_RETENTION_PICKS);
+    const uniquePicks: string[] = [];
+    for (const id of rawPicks) {
+      if (!PLAYER_MAP[id]) continue;
+      if (retainedIds.has(id)) continue;
+      if (uniquePicks.includes(id)) continue;
+      uniquePicks.push(id);
+    }
+
+    let keptCount = 0;
+    for (const id of uniquePicks) {
+      const p = PLAYER_MAP[id];
+      if (!p) continue;
+      const cost = getRetentionSlabLakhs(keptCount, p.capped);
+      if (team.purseLakhs < cost) continue;
+      team.purseLakhs -= cost;
+      retainedIds.add(p.id);
+      keptCount++;
+      team.players.push({
+        playerId: p.id,
+        name: p.name,
+        role: p.role,
+        country: p.country,
+        overseas: p.overseas,
+        priceLakhs: cost,
+        setId: p.setId,
+        rating: p.rating,
+        soldAt: Date.now(),
+        teamCode: team.teamCode,
+        isRetained: true,
+      });
+    }
+    team.rtmRemaining = getRtmCardsForRetentions(
+      keptCount,
+      state.settings.enableRtm,
+      state.settings.format
+    );
+  }
+
+  const baseQueue = buildAuctionQueue(state.settings.format, retainedIds);
+  const customIds = state.customPlayers.map((c) => c.id);
+  state.queueIds = [...customIds, ...baseQueue];
+  state.totalPoolSize = state.queueIds.length;
+  state.currentPlayerIndex = 0;
+}
+
+function captureLotSnapshot(room: InternalRoom, player: Player, label: string): void {
+  const { state } = room;
+  room.lastCompletedLotSnapshot = {
+    label,
+    teams: state.teams.map((t) => ({
+      ...t,
+      players: t.players.map((p) => ({ ...p })),
+    })),
+    queueIds: [...state.queueIds],
+    totalPoolSize: state.totalPoolSize,
+    currentPlayerIndex: state.currentPlayerIndex,
+    currentPlayer: { ...player },
+    currentBidLakhs: state.currentBidLakhs,
+    currentBidderTeam: state.currentBidderTeam,
+    previousBidderTeam: state.previousBidderTeam,
+    unsoldIds: [...state.unsoldIds],
+    soldHistory: state.soldHistory.map((s) => ({ ...s })),
+    biddingWars: (state.biddingWars ?? []).map((w) => ({
+      ...w,
+      teamsInvolved: [...w.teamsInvolved],
+      steps: w.steps.map((s) => ({ ...s })),
+    })),
+    sealedBidWinners: [...(state.sealedBidWinners ?? [])],
+    lastSale: state.lastSale ? { ...state.lastSale } : null,
+    acceleratedStarted: state.acceleratedStarted,
+    roundNumber: state.roundNumber,
+  };
+  state.canUndoLastLot = true;
+  state.lastUndoLabel = label;
+}
+
 function createRoom(params: {
   roomName: string;
   hostSessionId: string;
@@ -194,6 +331,7 @@ function createRoom(params: {
   enableRtm?: boolean;
   includeAiPlayers?: boolean;
   enforceMin18Rule?: boolean;
+  auctioneerMode?: AuctioneerMode;
   customPlayers?: CustomPlayerInput[];
 }): InternalRoom {
   const roomId = generateCode(rooms);
@@ -205,6 +343,10 @@ function createRoom(params: {
       ? params.enforceMin18Rule
       : params.format === 'MEGA';
   const limits = getDefaultSquadLimits(params.format, enforceMin18Rule);
+  const auctioneerMode: AuctioneerMode =
+    params.auctioneerMode === 'BLITZ' || params.auctioneerMode === 'DRAMA'
+      ? params.auctioneerMode
+      : 'CLASSIC';
 
   const settings: AuctionSettings = {
     format: params.format,
@@ -221,6 +363,7 @@ function createRoom(params: {
     enableRtm: params.enableRtm !== false,
     includeAiPlayers: params.isPublic ? true : params.includeAiPlayers !== false,
     enforceMin18Rule,
+    auctioneerMode,
   };
 
   const teams: TeamSlotState[] = selectedCodes.map((code) => ({
@@ -312,6 +455,15 @@ function createRoom(params: {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     roundNumber: 1,
+    sealedBid: null,
+    tradeWindowEndsAt: null,
+    tradeWindowRemainingSec: 0,
+    biddingWars: [],
+    badges: [],
+    sealedBidWinners: [],
+    retentionChoices: {},
+    canUndoLastLot: false,
+    lastUndoLabel: null,
   };
 
   const room: InternalRoom = {
@@ -323,11 +475,28 @@ function createRoom(params: {
     phaseTransitionAt: null,
     rtmAiDecisionAt: null,
     recentBidders: [],
+    currentLotBidSteps: [],
+    sealedRevealActionAt: null,
+    lastCompletedLotSnapshot: null,
+    lastSoundboardAt: new Map(),
   };
 
   applyRetentionsToRoom(room, settings.enableRetentions);
   rooms.set(roomId, room);
   return room;
+}
+
+function getClientSafeState(state: RoomState): RoomState {
+  if (state.sealedBid && !state.sealedBid.revealed) {
+    return {
+      ...state,
+      sealedBid: {
+        ...state.sealedBid,
+        bids: [],
+      },
+    };
+  }
+  return state;
 }
 
 function send(ws: WebSocket, msg: ServerToClientMessage): void {
@@ -347,7 +516,7 @@ function broadcast(room: InternalRoom, msg: ServerToClientMessage): void {
 
 function broadcastState(room: InternalRoom): void {
   room.state.updatedAt = Date.now();
-  broadcast(room, { type: 'room:state', state: room.state });
+  broadcast(room, { type: 'room:state', state: getClientSafeState(room.state) });
 }
 
 function broadcastDuel(duel: InternalDuel): void {
@@ -382,44 +551,39 @@ function computeAiValuation(
   team: TeamSlotState
 ): number {
   const purseScale = room.state.settings.initialPurseLakhs / 12000;
-  let fair = 0;
+  const comps = room.state.soldHistory
+    .filter((bp) => !bp.isRetained && bp.role === player.role && Math.abs(bp.rating - player.rating) <= 3)
+    .slice(0, 6)
+    .map((bp) => bp.priceLakhs);
 
-  if (player.rating >= 96) fair = 1850 + Math.random() * 750;
-  else if (player.rating >= 93) fair = 1250 + Math.random() * 700;
-  else if (player.rating >= 90) fair = 780 + Math.random() * 580;
-  else if (player.rating >= 87) fair = 420 + Math.random() * 440;
-  else if (player.rating >= 84) fair = 220 + Math.random() * 280;
-  else if (player.rating >= 80) fair = 95 + Math.random() * 150;
-  else fair = 40 + Math.random() * 80;
+  let fair = estimatePlayerMarketValue(player, purseScale, comps);
 
-  fair *= purseScale;
-
-  if (player.franchises.includes(team.teamCode)) {
-    fair *= 1.18 + Math.random() * 0.14;
-  }
+  // Distinct franchise scouting personality + subtle per-lot variance
+  const personalityMult = computePersonalityMultiplier(team.teamCode, player);
+  fair *= personalityMult * (0.86 + Math.random() * 0.28);
 
   const roleCount = team.players.filter((p) => p.role === player.role).length;
   const overseasCount = team.players.filter((p) => p.overseas).length;
 
-  if (player.role === 'WK' && roleCount === 0) fair *= 1.28;
-  else if (player.role === 'WK' && roleCount >= 2) fair *= 0.55;
+  if (player.role === 'WK' && roleCount === 0) fair *= 1.26;
+  else if (player.role === 'WK' && roleCount >= 2) fair *= 0.56;
   else if (player.role === 'BAT' && roleCount < 2) fair *= 1.15;
-  else if (player.role === 'BAT' && roleCount >= 5) fair *= 0.55;
+  else if (player.role === 'BAT' && roleCount >= 5) fair *= 0.58;
   else if (player.role === 'AR' && roleCount < 2) fair *= 1.2;
-  else if (player.role === 'AR' && roleCount >= 4) fair *= 0.6;
+  else if (player.role === 'AR' && roleCount >= 4) fair *= 0.62;
   else if (player.role === 'BOWL' && roleCount < 3) fair *= 1.18;
-  else if (player.role === 'BOWL' && roleCount >= 6) fair *= 0.55;
+  else if (player.role === 'BOWL' && roleCount >= 6) fair *= 0.56;
 
   if (player.overseas && overseasCount >= team.maxOverseas - 1) {
-    fair *= 0.72;
+    fair *= 0.7;
   }
 
   const remainingSlots = Math.max(0, team.minSquad - team.players.length - 1);
-  const reserve = remainingSlots * Math.max(30, Math.round(55 * purseScale));
+  const reserve = remainingSlots * Math.max(30, Math.round(50 * purseScale));
   const maxSafe = Math.max(0, team.purseLakhs - reserve);
 
-  if (Math.random() < 0.09 && player.setId !== 'MARQUEE') {
-    fair *= 0.55;
+  if (Math.random() < 0.08 && player.setId !== 'MARQUEE') {
+    fair *= 0.58;
   }
 
   return Math.max(0, Math.min(maxSafe, Math.round(fair / 10) * 10));
@@ -467,12 +631,212 @@ function canTeamBid(
   return { ok: true };
 }
 
+function finalizeRoomCompleted(room: InternalRoom): void {
+  const { state } = room;
+  state.phase = 'COMPLETED';
+  state.currentPlayer = null;
+  state.pendingRtm = null;
+  state.sealedBid = null;
+  state.timerEndsAt = null;
+  state.timerRemainingSec = 0;
+  state.tradeWindowEndsAt = null;
+  state.tradeWindowRemainingSec = 0;
+  room.phaseTransitionAt = null;
+  room.sealedRevealActionAt = null;
+  state.badges = computeManagerBadges(state);
+  pushLog(room, {
+    teamCode: state.teams[0].teamCode,
+    amountLakhs: 0,
+    managerName: 'Auctioneer',
+    type: 'SYSTEM',
+    message: 'Auction complete! Squad builder, Season Simulator & Badges unlocked.',
+  });
+  broadcastState(room);
+}
+
+function maybeQueueAiTradeOffer(room: InternalRoom): void {
+  const { state } = room;
+  if (!state.settings.includeAiPlayers) return;
+  const humanTeams = state.teams.filter((t) => !t.isAI && t.players.length >= 2);
+  const aiTeams = state.teams.filter((t) => t.isAI && t.players.length >= 2);
+  if (humanTeams.length === 0 || aiTeams.length === 0) return;
+
+  const targetHuman = humanTeams[Math.floor(Math.random() * humanTeams.length)];
+  const humanP = [...targetHuman.players].sort((a, b) => b.rating - a.rating)[Math.min(2, targetHuman.players.length - 1)];
+  if (!humanP) return;
+
+  for (const ai of aiTeams) {
+    const candidate = ai.players.find(
+      (p) => p.role !== humanP.role && Math.abs(p.rating - humanP.rating) <= 4 && p.overseas === humanP.overseas
+    );
+    if (!candidate) continue;
+    const evalRes = validateAndEvaluateTrade(
+      ai,
+      targetHuman,
+      candidate,
+      humanP,
+      0,
+      state.trades
+    );
+    const cash = evalRes.suggestedCashLakhs;
+    if (Math.abs(cash) > 500) continue;
+    const recheck = validateAndEvaluateTrade(ai, targetHuman, candidate, humanP, cash, state.trades);
+    if (recheck.valid) {
+      const proposal: TradeProposal = {
+        id: randomUUID().slice(0, 8),
+        fromTeam: ai.teamCode,
+        toTeam: targetHuman.teamCode,
+        offerPlayerId: candidate.playerId,
+        requestPlayerId: humanP.playerId,
+        cashFromSenderLakhs: cash,
+        status: 'PENDING',
+        createdAt: Date.now(),
+        evaluationNote: `${getFranchisePersonality(ai.teamCode).styleLabel} proposal`,
+        fairnessScore: recheck.fairnessScore,
+        fairValueDiffLakhs: recheck.fairValueDiffLakhs,
+      };
+      state.trades = [proposal, ...state.trades].slice(0, 20);
+      pushLog(room, {
+        teamCode: ai.teamCode,
+        amountLakhs: Math.abs(cash),
+        managerName: 'Trade Desk',
+        type: 'TRADE',
+        message: `${ai.teamCode} sent ${targetHuman.teamCode} a trade offer: ${candidate.name} for ${humanP.name}`,
+      });
+      break;
+    }
+  }
+}
+
+function enterTradeWindow(room: InternalRoom): void {
+  const { state } = room;
+  const durationSec = 120;
+  state.phase = 'TRADE_WINDOW';
+  state.currentPlayer = null;
+  state.pendingRtm = null;
+  state.sealedBid = null;
+  state.tradeWindowEndsAt = Date.now() + durationSec * 1000;
+  state.tradeWindowRemainingSec = durationSec;
+  state.timerEndsAt = state.tradeWindowEndsAt;
+  state.timerRemainingSec = durationSec;
+  room.phaseTransitionAt = null;
+  maybeQueueAiTradeOffer(room);
+  pushLog(room, {
+    teamCode: state.teams[0].teamCode,
+    amountLakhs: 0,
+    managerName: 'Trade Desk',
+    type: 'SYSTEM',
+    message: 'Post-Auction Trade Window is open for 2 minutes! Finalize swaps before results lock.',
+  });
+  broadcastState(room);
+}
+
+function startSealedBid(room: InternalRoom): { ok: boolean; error?: string } {
+  const { state } = room;
+  let player = state.currentPlayer;
+  if (state.phase === 'LIVE' || state.phase === 'PAUSED') {
+    if (!player) return { ok: false, error: 'No active player on the block.' };
+  } else {
+    return { ok: false, error: 'Envelope lots can only be dropped while bidding is live.' };
+  }
+
+  const durationSec = state.settings.auctioneerMode === 'BLITZ' ? 14 : state.settings.auctioneerMode === 'DRAMA' ? 24 : 18;
+  const expiresAt = Date.now() + durationSec * 1000;
+  const aiEntries: SealedBidEntry[] = [];
+  const submittedTeams: TeamCode[] = [];
+
+  if (state.settings.includeAiPlayers) {
+    const valuations = getOrBuildPlayerValuations(room, player);
+    for (const team of state.teams) {
+      if (!team.isAI) continue;
+      if (!canTeamBid(room, team, player, player.basePriceLakhs, true).ok) continue;
+      const val = valuations.get(team.teamCode) ?? 0;
+      if (val < player.basePriceLakhs) continue;
+      const bid = Math.max(
+        player.basePriceLakhs,
+        Math.round((val * (0.78 + Math.random() * 0.28)) / 10) * 10
+      );
+      if (canTeamBid(room, team, player, bid, true).ok) {
+        aiEntries.push({
+          teamCode: team.teamCode,
+          managerName: team.managerName,
+          amountLakhs: bid,
+          submittedAt: Date.now(),
+        });
+        submittedTeams.push(team.teamCode);
+      }
+    }
+  }
+
+  state.phase = 'SEALED_BID';
+  state.sealedBid = {
+    player,
+    expiresAt,
+    remainingSec: durationSec,
+    revealed: false,
+    submittedTeams,
+    bids: aiEntries,
+    winnerTeam: null,
+    winningAmountLakhs: 0,
+  };
+  state.timerEndsAt = expiresAt;
+  state.timerRemainingSec = durationSec;
+  room.sealedRevealActionAt = null;
+  pushLog(room, {
+    teamCode: state.teams[0].teamCode,
+    amountLakhs: player.basePriceLakhs,
+    managerName: 'Auctioneer',
+    type: 'SYSTEM',
+    message: `SECRET ENVELOPE LOT dropped for ${player.name}! Submit one hidden bid.`,
+  });
+  broadcastState(room);
+  return { ok: true };
+}
+
+function revealSealedBid(room: InternalRoom): void {
+  const { state } = room;
+  const sb = state.sealedBid;
+  if (!sb || sb.revealed) return;
+  sb.revealed = true;
+  sb.remainingSec = 0;
+  sb.bids.sort((a, b) => b.amountLakhs - a.amountLakhs || a.submittedAt - b.submittedAt);
+  const top = sb.bids[0] ?? null;
+  sb.winnerTeam = top ? top.teamCode : null;
+  sb.winningAmountLakhs = top ? top.amountLakhs : 0;
+  state.timerEndsAt = null;
+  state.timerRemainingSec = 0;
+  room.sealedRevealActionAt = Date.now() + 4800;
+
+  if (top) {
+    state.sealedBidWinners = [...(state.sealedBidWinners ?? []), top.teamCode];
+    pushLog(room, {
+      teamCode: top.teamCode,
+      amountLakhs: top.amountLakhs,
+      managerName: top.managerName,
+      type: 'SOLD',
+      message: `Envelopes opened! ${top.teamCode} won ${sb.player.name} with a secret bid of ${formatCompactCurrency(top.amountLakhs)}`,
+    });
+  } else {
+    pushLog(room, {
+      teamCode: state.teams[0].teamCode,
+      amountLakhs: 0,
+      managerName: 'Auctioneer',
+      type: 'UNSOLD',
+      message: `No secret bids submitted for ${sb.player.name}.`,
+    });
+  }
+  broadcastState(room);
+}
+
 function startNextPlayer(room: InternalRoom): void {
   const { state } = room;
   state.pendingRtm = null;
+  state.sealedBid = null;
   state.bidWar = null;
   room.recentBidders = [];
+  room.currentLotBidSteps = [];
   room.rtmAiDecisionAt = null;
+  room.sealedRevealActionAt = null;
 
   if (state.currentPlayerIndex >= state.queueIds.length) {
     if (
@@ -496,19 +860,12 @@ function startNextPlayer(room: InternalRoom): void {
       return;
     }
 
-    state.phase = 'COMPLETED';
-    state.currentPlayer = null;
-    state.timerEndsAt = null;
-    state.timerRemainingSec = 0;
-    room.phaseTransitionAt = null;
-    pushLog(room, {
-      teamCode: state.teams[0].teamCode,
-      amountLakhs: 0,
-      managerName: 'Auctioneer',
-      type: 'SYSTEM',
-      message: 'Auction complete! Squad builder and Season Simulator are now unlocked.',
-    });
-    broadcastState(room);
+    if (state.soldHistory.length >= 2) {
+      enterTradeWindow(room);
+      return;
+    }
+
+    finalizeRoomCompleted(room);
     return;
   }
 
@@ -584,19 +941,32 @@ function placeBid(
   state.currentBidLakhs = amount;
 
   room.recentBidders.push(teamCode);
+  room.currentLotBidSteps.push({ teamCode, amountLakhs: amount });
   state.bidWar = detectBidWar(room.recentBidders);
 
+  const vibeDelta =
+    state.settings.auctioneerMode === 'BLITZ'
+      ? -3
+      : state.settings.auctioneerMode === 'DRAMA'
+        ? 1
+        : -2;
   const resetSecs = Math.max(
-    6,
+    state.settings.auctioneerMode === 'BLITZ' ? 5 : 6,
     Math.min(
-      state.settings.timerSeconds,
-      hasBid ? Math.max(8, state.settings.timerSeconds - 2) : state.settings.timerSeconds
+      state.settings.timerSeconds + (state.settings.auctioneerMode === 'DRAMA' ? 2 : 0),
+      hasBid ? Math.max(6, state.settings.timerSeconds + vibeDelta) : state.settings.timerSeconds
     )
   );
   state.timerEndsAt = Date.now() + resetSecs * 1000;
   state.timerRemainingSec = resetSecs;
   room.lastAiBidAt = Date.now();
-  room.aiNextDelayMs = getAiDelay(state.settings.aiSpeed);
+  room.aiNextDelayMs = getAiDelay(
+    state.settings.auctioneerMode === 'BLITZ'
+      ? 'FAST'
+      : state.settings.auctioneerMode === 'DRAMA'
+        ? 'DRAMATIC'
+        : state.settings.aiSpeed
+  );
 
   const entry = pushLog(room, {
     teamCode,
@@ -629,6 +999,12 @@ function completeSale(
   const winningTeam = state.teams.find((t) => t.teamCode === winnerCode);
   if (!winningTeam) return;
 
+  captureLotSnapshot(
+    room,
+    player,
+    `${player.name} (${viaRtm ? 'RTM' : 'Sold'} → ${winningTeam.teamCode})`
+  );
+
   winningTeam.purseLakhs = Math.max(0, winningTeam.purseLakhs - price);
   if (viaRtm) {
     winningTeam.rtmRemaining = Math.max(0, winningTeam.rtmRemaining - 1);
@@ -649,6 +1025,33 @@ function completeSale(
   };
   winningTeam.players.push(bought);
   state.soldHistory = [bought, ...state.soldHistory];
+
+  // Record bidding war highlight reel when lot had intense bidding
+  if (room.currentLotBidSteps.length >= 4) {
+    const uniqueTeams = Array.from(new Set(room.currentLotBidSteps.map((s) => s.teamCode)));
+    const war: BiddingWarHighlight = {
+      id: randomUUID().slice(0, 8),
+      playerId: player.id,
+      playerName: player.name,
+      role: player.role,
+      winnerTeam: winningTeam.teamCode,
+      finalPriceLakhs: price,
+      basePriceLakhs: player.basePriceLakhs,
+      bidCount: room.currentLotBidSteps.length,
+      teamsInvolved: uniqueTeams,
+      steps: room.currentLotBidSteps.slice(-10),
+      endedAt: Date.now(),
+    };
+    const nextWars = [...(state.biddingWars ?? []), war];
+    nextWars.sort(
+      (a, b) =>
+        b.bidCount * (b.finalPriceLakhs / Math.max(1, b.basePriceLakhs)) -
+        a.bidCount * (a.finalPriceLakhs / Math.max(1, a.basePriceLakhs))
+    );
+    state.biddingWars = nextWars.slice(0, 6);
+  }
+  room.currentLotBidSteps = [];
+
   state.lastSale = {
     player,
     teamCode: winningTeam.teamCode,
@@ -657,6 +1060,7 @@ function completeSale(
     viaRtm,
   };
   state.pendingRtm = null;
+  state.sealedBid = null;
   state.phase = 'SOLD';
   pushLog(room, {
     teamCode: winningTeam.teamCode,
@@ -672,9 +1076,9 @@ function completeSale(
   state.timerRemainingSec = 0;
   state.currentPlayerIndex++;
   const pauseMs =
-    state.settings.aiSpeed === 'FAST'
-      ? 1600
-      : state.settings.aiSpeed === 'DRAMATIC'
+    state.settings.auctioneerMode === 'BLITZ' || state.settings.aiSpeed === 'FAST'
+      ? 1450
+      : state.settings.auctioneerMode === 'DRAMA' || state.settings.aiSpeed === 'DRAMATIC'
         ? 3000
         : 2200;
   room.phaseTransitionAt = Date.now() + pauseMs;
@@ -737,6 +1141,7 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
     return;
   }
 
+  captureLotSnapshot(room, player, `${player.name} (Unsold)`);
   state.unsoldIds.push(player.id);
   state.lastSale = {
     player,
@@ -780,6 +1185,68 @@ setInterval(() => {
     if (state.phase === 'SOLD' || state.phase === 'UNSOLD') {
       if (room.phaseTransitionAt && now >= room.phaseTransitionAt) {
         startNextPlayer(room);
+      }
+      continue;
+    }
+
+    if (state.phase === 'SEALED_BID' && state.sealedBid) {
+      const sb = state.sealedBid;
+      if (!sb.revealed) {
+        const remMs = sb.expiresAt - now;
+        const remSec = Math.max(0, Math.ceil(remMs / 1000));
+        if (remSec !== sb.remainingSec) {
+          sb.remainingSec = remSec;
+          state.timerRemainingSec = remSec;
+          broadcast(room, {
+            type: 'room:timer_tick',
+            timerRemainingSec: remSec,
+            timerEndsAt: sb.expiresAt,
+          });
+        }
+        const humanTeams = state.teams.filter((t) => !t.isAI);
+        const allHumansIn =
+          humanTeams.length > 0 &&
+          humanTeams.every((t) => sb.submittedTeams.includes(t.teamCode));
+        if (remMs <= 0 || (allHumansIn && remMs < 14000)) {
+          revealSealedBid(room);
+        }
+      } else if (room.sealedRevealActionAt && now >= room.sealedRevealActionAt) {
+        room.sealedRevealActionAt = null;
+        if (sb.winnerTeam && sb.winningAmountLakhs > 0) {
+          completeSale(room, sb.player, sb.winnerTeam, sb.winningAmountLakhs, false);
+        } else {
+          captureLotSnapshot(room, sb.player, `${sb.player.name} (Unsold)`);
+          state.unsoldIds.push(sb.player.id);
+          state.lastSale = {
+            player: sb.player,
+            teamCode: null,
+            amountLakhs: 0,
+            status: 'UNSOLD',
+          };
+          state.sealedBid = null;
+          state.phase = 'UNSOLD';
+          state.currentPlayerIndex++;
+          room.phaseTransitionAt = Date.now() + 1800;
+          broadcastState(room);
+        }
+      }
+      continue;
+    }
+
+    if (state.phase === 'TRADE_WINDOW' && state.tradeWindowEndsAt) {
+      const remMs = state.tradeWindowEndsAt - now;
+      const remSec = Math.max(0, Math.ceil(remMs / 1000));
+      if (remSec !== state.tradeWindowRemainingSec) {
+        state.tradeWindowRemainingSec = remSec;
+        state.timerRemainingSec = remSec;
+        broadcast(room, {
+          type: 'room:timer_tick',
+          timerRemainingSec: remSec,
+          timerEndsAt: state.tradeWindowEndsAt,
+        });
+      }
+      if (remMs <= 0) {
+        finalizeRoomCompleted(room);
       }
       continue;
     }
@@ -1326,26 +1793,38 @@ async function resolvePlayerPhoto(playerId: string): Promise<CachedPhoto> {
   return task;
 }
 
-function executeTrade(room: InternalRoom, trade: TradeProposal): boolean {
+function executeTrade(
+  room: InternalRoom,
+  trade: TradeProposal
+): { ok: boolean; error?: string } {
   const from = room.state.teams.find((t) => t.teamCode === trade.fromTeam);
   const to = room.state.teams.find((t) => t.teamCode === trade.toTeam);
-  if (!from || !to) return false;
+  if (!from || !to) return { ok: false, error: 'Franchise not found.' };
 
   const offerIdx = from.players.findIndex((p) => p.playerId === trade.offerPlayerId);
-  if (offerIdx === -1) return false;
+  if (offerIdx === -1) return { ok: false, error: 'Offered player is no longer in that squad.' };
   const offerPlayer = from.players[offerIdx];
 
   let reqPlayer: BoughtPlayer | null = null;
   let reqIdx = -1;
   if (trade.requestPlayerId) {
     reqIdx = to.players.findIndex((p) => p.playerId === trade.requestPlayerId);
-    if (reqIdx === -1) return false;
+    if (reqIdx === -1) return { ok: false, error: 'Requested player is no longer in that squad.' };
     reqPlayer = to.players[reqIdx];
   }
 
-  // Cash check
-  if (from.purseLakhs - trade.cashFromSenderLakhs < 0) return false;
-  if (to.purseLakhs + trade.cashFromSenderLakhs < 0) return false;
+  const otherTrades = room.state.trades.filter((t) => t.id !== trade.id);
+  const check = validateAndEvaluateTrade(
+    from,
+    to,
+    offerPlayer,
+    reqPlayer,
+    trade.cashFromSenderLakhs,
+    otherTrades
+  );
+  if (!check.valid) {
+    return { ok: false, error: check.errors[0] || 'Trade violates squad or purse rules.' };
+  }
 
   from.purseLakhs -= trade.cashFromSenderLakhs;
   to.purseLakhs += trade.cashFromSenderLakhs;
@@ -1358,16 +1837,20 @@ function executeTrade(room: InternalRoom, trade: TradeProposal): boolean {
   to.players.push({ ...offerPlayer, teamCode: to.teamCode });
 
   trade.status = 'ACCEPTED';
+  trade.fairnessScore = check.fairnessScore;
+  trade.fairValueDiffLakhs = check.fairValueDiffLakhs;
+  trade.evaluationNote = check.reasons[0] ?? 'Balanced deal';
+
   pushLog(room, {
     teamCode: from.teamCode,
     amountLakhs: Math.abs(trade.cashFromSenderLakhs),
     managerName: 'Trade Desk',
     type: 'TRADE',
     message: reqPlayer
-      ? `${from.teamCode} traded ${offerPlayer.name} for ${to.teamCode}'s ${reqPlayer.name}`
+      ? `${from.teamCode} traded ${offerPlayer.name} for ${to.teamCode}'s ${reqPlayer.name}${trade.cashFromSenderLakhs !== 0 ? ` (${trade.cashFromSenderLakhs > 0 ? `${from.teamCode} paid` : `${to.teamCode} paid`} ${formatCompactCurrency(Math.abs(trade.cashFromSenderLakhs))})` : ''}`
       : `${from.teamCode} transferred ${offerPlayer.name} to ${to.teamCode} for ${formatCompactCurrency(Math.abs(trade.cashFromSenderLakhs))}`,
   });
-  return true;
+  return { ok: true };
 }
 
 async function bootstrap() {
@@ -1429,6 +1912,10 @@ async function bootstrap() {
         typeof body.enforceMin18Rule === 'boolean'
           ? body.enforceMin18Rule
           : format === 'MEGA',
+      auctioneerMode:
+        body.auctioneerMode === 'BLITZ' || body.auctioneerMode === 'DRAMA'
+          ? body.auctioneerMode
+          : 'CLASSIC',
       customPlayers: Array.isArray(body.customPlayers) ? body.customPlayers : undefined,
     });
 
@@ -1446,10 +1933,26 @@ async function bootstrap() {
     }
 
     if (body.autoStart === true) {
-      startNextPlayer(room);
+      if (
+        room.state.settings.enableRetentions &&
+        format !== 'WPL' &&
+        format !== 'LEGENDS'
+      ) {
+        seedRetentionChoices(room);
+        room.state.phase = 'RETENTION_ROOM';
+        pushLog(room, {
+          teamCode: room.state.teams[0].teamCode,
+          amountLakhs: 0,
+          managerName: 'Auctioneer',
+          type: 'SYSTEM',
+          message: 'Retention & RTM Strategy Room open! Pick up to 4 players per franchise.',
+        });
+      } else {
+        startNextPlayer(room);
+      }
     }
 
-    res.status(201).json({ roomId: room.state.roomId, state: room.state });
+    res.status(201).json({ roomId: room.state.roomId, state: getClientSafeState(room.state) });
   });
 
   app.post('/api/duels', (req, res) => {
@@ -1465,7 +1968,7 @@ async function bootstrap() {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
-    res.json({ state: room.state });
+    res.json({ state: getClientSafeState(room.state) });
   });
 
   const server = http.createServer(app);
@@ -1616,7 +2119,7 @@ async function bootstrap() {
           existingTeam.managerName = client.displayName;
         }
 
-        send(ws, { type: 'room:state', state: room.state });
+        send(ws, { type: 'room:state', state: getClientSafeState(room.state) });
         broadcastState(room);
         return;
       }
@@ -1736,6 +2239,23 @@ async function bootstrap() {
             return;
           }
           if (room.state.phase === 'LOBBY') {
+            if (
+              room.state.settings.enableRetentions &&
+              room.state.settings.format !== 'WPL' &&
+              room.state.settings.format !== 'LEGENDS'
+            ) {
+              seedRetentionChoices(room);
+              room.state.phase = 'RETENTION_ROOM';
+              pushLog(room, {
+                teamCode: room.state.teams[0].teamCode,
+                amountLakhs: 0,
+                managerName: 'Auctioneer',
+                type: 'SYSTEM',
+                message: 'Retention & RTM Strategy Room open! Pick up to 4 players per franchise.',
+              });
+              broadcastState(room);
+              return;
+            }
             pushLog(room, {
               teamCode: room.state.teams[0].teamCode,
               amountLakhs: 0,
@@ -1745,6 +2265,160 @@ async function bootstrap() {
             });
             startNextPlayer(room);
           }
+          break;
+        }
+
+        case 'room:toggle_retention_pick': {
+          if (room.state.phase !== 'RETENTION_ROOM' || !msg.playerId || !msg.teamCode) return;
+          const team = room.state.teams.find((t) => t.teamCode === msg.teamCode);
+          if (!team) return;
+          const ownsTeam = team.sessionId === client.sessionId;
+          if (!ownsTeam && !(isHost && team.isAI)) {
+            send(ws, { type: 'room:error', error: 'You can only manage retentions for your franchise.' });
+            return;
+          }
+          const player = PLAYER_MAP[msg.playerId];
+          if (!player) return;
+
+          const choices = room.state.retentionChoices ?? {};
+          const current = [...(choices[team.teamCode] ?? [])];
+          const existingIdx = current.indexOf(player.id);
+          if (existingIdx >= 0) {
+            current.splice(existingIdx, 1);
+          } else {
+            if (current.length >= MAX_RETENTION_PICKS) {
+              send(ws, {
+                type: 'room:error',
+                error: `Maximum ${MAX_RETENTION_PICKS} retentions allowed per franchise.`,
+              });
+              return;
+            }
+            // Prevent same player from being retained by two different franchises
+            for (const otherCode of Object.keys(choices) as TeamCode[]) {
+              if (otherCode !== team.teamCode && (choices[otherCode] ?? []).includes(player.id)) {
+                send(ws, {
+                  type: 'room:error',
+                  error: `${player.name} is already retained by ${otherCode}.`,
+                });
+                return;
+              }
+            }
+            const nextCost =
+              current.reduce((sum, id, idx) => {
+                const p = PLAYER_MAP[id];
+                return sum + (p ? getRetentionSlabLakhs(idx, p.capped) : 0);
+              }, 0) + getRetentionSlabLakhs(current.length, player.capped);
+            if (nextCost > room.state.settings.initialPurseLakhs) {
+              send(ws, {
+                type: 'room:error',
+                error: 'Not enough purse remaining for that retention slab.',
+              });
+              return;
+            }
+            current.push(player.id);
+          }
+          choices[team.teamCode] = current;
+          room.state.retentionChoices = { ...choices };
+          broadcastState(room);
+          break;
+        }
+
+        case 'auction:lock_retentions': {
+          if (!isHost && room.state.teams.filter((t) => !t.isAI).length > 1) {
+            send(ws, { type: 'room:error', error: 'Only the host can lock retentions.' });
+            return;
+          }
+          if (room.state.phase !== 'RETENTION_ROOM') return;
+          applyCustomRetentionChoices(room);
+          const totalRetained = room.state.teams.reduce((s, t) => s + t.players.length, 0);
+          pushLog(room, {
+            teamCode: room.state.teams[0].teamCode,
+            amountLakhs: 0,
+            managerName: 'Auctioneer',
+            type: 'SYSTEM',
+            message: `Retentions locked (${totalRetained} players kept). ${room.state.totalPoolSize} players entering the ring!`,
+          });
+          startNextPlayer(room);
+          break;
+        }
+
+        case 'auction:undo_last_lot': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can undo the last lot.' });
+            return;
+          }
+          const snap = room.lastCompletedLotSnapshot;
+          if (!snap) {
+            send(ws, { type: 'room:error', error: 'No completed lot available to undo.' });
+            return;
+          }
+          const allowedPhases = new Set<RoomState['phase']>([
+            'LIVE',
+            'PAUSED',
+            'SOLD',
+            'UNSOLD',
+            'ROUND_BREAK',
+            'TRADE_WINDOW',
+          ]);
+          if (!allowedPhases.has(room.state.phase)) {
+            send(ws, { type: 'room:error', error: 'Cannot undo during the current phase.' });
+            return;
+          }
+
+          room.state.teams = snap.teams.map((t) => ({
+            ...t,
+            players: t.players.map((p) => ({ ...p })),
+          }));
+          room.state.queueIds = [...snap.queueIds];
+          room.state.totalPoolSize = snap.totalPoolSize;
+          room.state.currentPlayerIndex = snap.currentPlayerIndex;
+          room.state.currentPlayer = snap.currentPlayer ? { ...snap.currentPlayer } : null;
+          room.state.currentBidLakhs = snap.currentPlayer
+            ? snap.currentPlayer.basePriceLakhs
+            : 0;
+          room.state.currentBidderTeam = null;
+          room.state.previousBidderTeam = null;
+          room.state.unsoldIds = [...snap.unsoldIds];
+          room.state.soldHistory = snap.soldHistory.map((s) => ({ ...s }));
+          room.state.biddingWars = snap.biddingWars.map((w) => ({
+            ...w,
+            teamsInvolved: [...w.teamsInvolved],
+            steps: w.steps.map((s) => ({ ...s })),
+          }));
+          room.state.sealedBidWinners = [...snap.sealedBidWinners];
+          room.state.lastSale = snap.lastSale ? { ...snap.lastSale } : null;
+          room.state.acceleratedStarted = snap.acceleratedStarted;
+          room.state.roundNumber = snap.roundNumber;
+          room.state.pendingRtm = null;
+          room.state.sealedBid = null;
+          room.state.bidWar = null;
+          room.state.tradeWindowEndsAt = null;
+          room.state.tradeWindowRemainingSec = 0;
+          room.state.phase = 'PAUSED';
+          room.state.timerEndsAt = null;
+          room.state.timerRemainingSec = room.state.settings.timerSeconds;
+          room.phaseTransitionAt = null;
+          room.rtmAiDecisionAt = null;
+          room.sealedRevealActionAt = null;
+          room.recentBidders = [];
+          room.currentLotBidSteps = [];
+          if (snap.currentPlayer) {
+            room.playerValuations.delete(snap.currentPlayer.id);
+          }
+
+          const undoneLabel = snap.label;
+          room.lastCompletedLotSnapshot = null;
+          room.state.canUndoLastLot = false;
+          room.state.lastUndoLabel = null;
+
+          pushLog(room, {
+            teamCode: room.state.teams[0].teamCode,
+            amountLakhs: 0,
+            managerName: 'Auctioneer',
+            type: 'SYSTEM',
+            message: `Host mulligan! Undid ${undoneLabel}. Lot is paused back on the block.`,
+          });
+          broadcastState(room);
           break;
         }
 
@@ -1836,14 +2510,90 @@ async function bootstrap() {
           break;
         }
 
+        case 'auction:start_sealed_bid': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can drop an envelope lot.' });
+            return;
+          }
+          const res = startSealedBid(room);
+          if (!res.ok && res.error) {
+            send(ws, { type: 'room:error', error: res.error });
+          }
+          break;
+        }
+
+        case 'auction:submit_sealed_bid': {
+          if (room.state.phase !== 'SEALED_BID' || !room.state.sealedBid || room.state.sealedBid.revealed) {
+            send(ws, { type: 'room:error', error: 'Sealed bid round is not accepting bids.' });
+            return;
+          }
+          const sb = room.state.sealedBid;
+          const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          if (!team) {
+            send(ws, { type: 'room:error', error: 'Claim a franchise to place a secret bid.' });
+            return;
+          }
+          if (sb.submittedTeams.includes(team.teamCode)) {
+            send(ws, { type: 'room:error', error: 'You already sealed your bid for this player.' });
+            return;
+          }
+          const amt = Math.round((Number(msg.amountLakhs) || 0) / 10) * 10;
+          if (amt < sb.player.basePriceLakhs) {
+            send(ws, {
+              type: 'room:error',
+              error: `Minimum sealed bid is ${formatCompactCurrency(sb.player.basePriceLakhs)}.`,
+            });
+            return;
+          }
+          const check = canTeamBid(room, team, sb.player, amt, true);
+          if (!check.ok) {
+            send(ws, { type: 'room:error', error: check.reason || 'Bid exceeds purse limits.' });
+            return;
+          }
+          sb.bids.push({
+            teamCode: team.teamCode,
+            managerName: team.managerName,
+            amountLakhs: amt,
+            submittedAt: Date.now(),
+          });
+          sb.submittedTeams.push(team.teamCode);
+          broadcastState(room);
+          break;
+        }
+
+        case 'auction:close_trade_window': {
+          if (!isHost) return;
+          if (room.state.phase === 'TRADE_WINDOW') {
+            finalizeRoomCompleted(room);
+          }
+          break;
+        }
+
+        case 'auction:set_vibe': {
+          if (!isHost) return;
+          const mode: AuctioneerMode =
+            msg.auctioneerMode === 'BLITZ' || msg.auctioneerMode === 'DRAMA'
+              ? msg.auctioneerMode
+              : 'CLASSIC';
+          room.state.settings.auctioneerMode = mode;
+          pushLog(room, {
+            teamCode: room.state.teams[0].teamCode,
+            amountLakhs: 0,
+            managerName: 'Auctioneer',
+            type: 'SYSTEM',
+            message: `Auctioneer vibe switched to ${mode === 'BLITZ' ? 'Blitz' : mode === 'DRAMA' ? 'Drama' : 'Classic'}.`,
+          });
+          broadcastState(room);
+          break;
+        }
+
         case 'auction:end': {
           if (!isHost) return;
-          room.state.phase = 'COMPLETED';
-          room.state.currentPlayer = null;
-          room.state.pendingRtm = null;
-          room.state.timerEndsAt = null;
-          room.state.timerRemainingSec = 0;
-          broadcastState(room);
+          if (room.state.phase !== 'TRADE_WINDOW' && room.state.soldHistory.length >= 2) {
+            enterTradeWindow(room);
+          } else {
+            finalizeRoomCompleted(room);
+          }
           break;
         }
 
@@ -1854,8 +2604,11 @@ async function bootstrap() {
             send(ws, { type: 'room:error', error: 'Invalid trade target.' });
             return;
           }
-          if (!msg.offerPlayerId) return;
-          const offerP = fromTeam.players.find((p) => p.playerId === msg.offerPlayerId);
+          if (!msg.offerPlayerId) {
+            send(ws, { type: 'room:error', error: 'Select a player to offer.' });
+            return;
+          }
+          const offerP = fromTeam.players.find((p) => p.playerId === msg.offerPlayerId) ?? null;
           if (!offerP) {
             send(ws, { type: 'room:error', error: 'Player not found in your squad.' });
             return;
@@ -1863,8 +2616,28 @@ async function bootstrap() {
           const reqP = msg.requestPlayerId
             ? toTeam.players.find((p) => p.playerId === msg.requestPlayerId) ?? null
             : null;
+          if (msg.requestPlayerId && !reqP) {
+            send(ws, { type: 'room:error', error: 'Requested player not found in target squad.' });
+            return;
+          }
           const rawCash = Number(msg.cashFromSenderLakhs);
           const cash = Number.isFinite(rawCash) ? Math.round(rawCash) : 0;
+
+          const evaluation = validateAndEvaluateTrade(
+            fromTeam,
+            toTeam,
+            offerP,
+            reqP,
+            cash,
+            room.state.trades
+          );
+          if (!evaluation.valid) {
+            send(ws, {
+              type: 'room:error',
+              error: evaluation.errors[0] || 'Invalid trade proposal.',
+            });
+            return;
+          }
 
           const trade: TradeProposal = {
             id: randomUUID().slice(0, 8),
@@ -1875,9 +2648,11 @@ async function bootstrap() {
             cashFromSenderLakhs: cash,
             status: 'PENDING',
             createdAt: Date.now(),
+            evaluationNote: evaluation.reasons[0] ?? 'Balanced offer',
+            fairnessScore: evaluation.fairnessScore,
+            fairValueDiffLakhs: evaluation.fairValueDiffLakhs,
           };
 
-          // Smart AI trade evaluation
           if (toTeam.isAI) {
             if (!room.state.settings.includeAiPlayers) {
               send(ws, {
@@ -1886,17 +2661,22 @@ async function bootstrap() {
               });
               return;
             }
-            const gainScore = offerP.rating * 120 + cash;
-            const giveScore = reqP ? reqP.rating * 120 : offerP.priceLakhs * 0.9;
-            if (gainScore >= giveScore * 0.92 && executeTrade(room, trade)) {
-              room.state.trades = [trade, ...room.state.trades].slice(0, 20);
-              broadcastState(room);
+            if (evaluation.aiWillAccept) {
+              const exec = executeTrade(room, trade);
+              if (exec.ok) {
+                room.state.trades = [trade, ...room.state.trades].slice(0, 20);
+                broadcastState(room);
+              } else {
+                send(ws, { type: 'room:error', error: exec.error || 'Trade could not be executed.' });
+              }
             } else {
               trade.status = 'REJECTED';
+              trade.evaluationNote =
+                evaluation.reasons[0] || `${toTeam.teamCode} wants closer fair value`;
               room.state.trades = [trade, ...room.state.trades].slice(0, 20);
               send(ws, {
                 type: 'room:error',
-                error: `${toTeam.teamCode} rejected your trade offer.`,
+                error: `${toTeam.teamCode} declined: ${trade.evaluationNote}`,
               });
               broadcastState(room);
             }
@@ -1912,7 +2692,12 @@ async function bootstrap() {
           const myTeam = room.state.teams.find((t) => t.sessionId === client.sessionId);
           if (!trade || !myTeam || myTeam.teamCode !== trade.toTeam) return;
           if (msg.accept) {
-            executeTrade(room, trade);
+            const exec = executeTrade(room, trade);
+            if (!exec.ok) {
+              trade.status = 'REJECTED';
+              trade.evaluationNote = exec.error || 'Trade no longer valid';
+              send(ws, { type: 'room:error', error: trade.evaluationNote });
+            }
           } else {
             trade.status = 'REJECTED';
           }
@@ -1949,6 +2734,35 @@ async function bootstrap() {
           broadcast(room, { type: 'room:reaction', reaction });
           break;
         }
+
+        case 'soundboard:send': {
+          const validIds = new Set<SoundboardId>(SOUNDBOARD_ITEMS.map((i) => i.id));
+          if (!msg.soundId || !validIds.has(msg.soundId)) return;
+          const sid = client.sessionId || 'anon';
+          const now = Date.now();
+          const prev = room.lastSoundboardAt.get(sid) ?? 0;
+          if (now - prev < 5000) {
+            const waitSec = Math.ceil((5000 - (now - prev)) / 1000);
+            send(ws, {
+              type: 'room:error',
+              error: `Soundboard cooling down (${waitSec}s left).`,
+            });
+            return;
+          }
+          room.lastSoundboardAt.set(sid, now);
+          const item = SOUNDBOARD_ITEMS.find((i) => i.id === msg.soundId)!;
+          const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          const soundboard: SoundboardEvent = {
+            id: randomUUID(),
+            soundId: item.id,
+            label: item.label,
+            senderName: client.displayName,
+            teamCode: team ? team.teamCode : null,
+            createdAt: now,
+          };
+          broadcast(room, { type: 'room:soundboard', soundboard });
+          break;
+        }
       }
     });
 
@@ -1958,8 +2772,35 @@ async function bootstrap() {
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8's client.mjs unconditionally calls transport.connect() on port 24678
+    // in middleware mode even when hmr/ws are false; strip only that call so CSS
+    // helpers and exports stay intact without opening a failing HMR WebSocket.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) return next();
+        const patched = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled */'
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("send was called before connect");',
+            'else return;'
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("invoke was called before connect");',
+            'else return;'
+          );
+        res.setHeader('Content-Type', 'application/javascript');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.end(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {

@@ -58,7 +58,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-[#121816]/55 p-0 sm:items-center sm:p-5 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-name-title"
@@ -66,7 +66,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
         if (canClose && onClose && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-sheet-up relative w-full max-w-md overflow-hidden rounded-t-[24px] bg-surface shadow-[0_24px_64px_rgba(18,24,22,0.22)] sm:rounded-[20px]">
+      <div className="animate-sheet-up relative w-full max-w-md overflow-hidden rounded-t-[24px] border border-line bg-surface shadow-[0_24px_64px_rgba(0,0,0,0.65)] sm:rounded-[20px]">
         <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-7 sm:py-7">
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
 

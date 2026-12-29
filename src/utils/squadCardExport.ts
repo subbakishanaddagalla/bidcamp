@@ -78,9 +78,9 @@ export function downloadSquadCardPng(
 
     // Background
     const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, '#0E1F1A');
-    grad.addColorStop(0.55, '#142B24');
-    grad.addColorStop(1, '#091612');
+    grad.addColorStop(0, '#06090F');
+    grad.addColorStop(0.55, '#0D121F');
+    grad.addColorStop(1, '#050811');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
@@ -218,9 +218,9 @@ export function downloadSquadCardPng(
     ctx.fillText(`${imp.name}  ·  ${imp.role}`, 300, 1216);
   }
 
-  ctx.fillStyle = '#64748B';
+  ctx.fillStyle = '#94A3B8';
   ctx.font = '500 18px sans-serif';
-  ctx.fillText('Generated with BidCamp', 88, H - 72);
+  ctx.fillText('Generated with BidCamp  ·  Created by Subba Kishan Addagalla', 88, H - 72);
 
     const link = document.createElement('a');
     link.download = `bidcamp-${team.teamCode.toLowerCase()}-squad.png`;

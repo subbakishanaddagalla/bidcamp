@@ -31,8 +31,8 @@ export const FRANCHISES: Franchise[] = [
     homeGround: 'M. Chinnaswamy Stadium',
     primaryColor: '#DC2626',
     accentColor: '#D97706',
-    titles: 1,
-    titleYears: [2025],
+    titles: 2,
+    titleYears: [2025, 2026],
   },
   {
     code: 'KKR',

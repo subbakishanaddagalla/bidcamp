@@ -33,6 +33,7 @@ const HOLD_AT_90_MS = 150;
 
 export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
   const [enabled, setEnabled] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(true);
   const [flashActive, setFlashActive] = useState(false);
   const [torchStatus, setTorchStatus] = useState<TorchSupportStatus>('off');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
   const canBidRef = useRef(canBid);
   const onBidRef = useRef(onBid);
   const enabledRef = useRef(enabled);
+  const torchEnabledRef = useRef(torchEnabled);
   const torchStatusRef = useRef<TorchSupportStatus>('off');
 
   useEffect(() => {
@@ -54,6 +56,10 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
   useEffect(() => {
     enabledRef.current = enabled;
   }, [enabled]);
+
+  useEffect(() => {
+    torchEnabledRef.current = torchEnabled;
+  }, [torchEnabled]);
 
   useEffect(() => {
     torchStatusRef.current = torchStatus;
@@ -110,6 +116,10 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
       navigator.vibrate?.([45, 30, 85]);
     } catch {
       // Ignore vibration failures
+    }
+
+    if (!torchEnabledRef.current) {
+      return;
     }
 
     // Pulse physical hardware LED torch when available
@@ -273,10 +283,18 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
     entered90AtRef.current = null;
     enabledRef.current = true;
     setEnabled(true);
+
+    if (!torchEnabledRef.current) {
+      torchStatusRef.current = 'off';
+      setTorchStatus('off');
+      setStatusMessage('Lift to 90° · Torch off (vibrate only)');
+      return;
+    }
+
     setStatusMessage('Hold flat, then lift to 90° to bid');
 
     const status = await initHardwareTorch();
-    if (!enabledRef.current) {
+    if (!enabledRef.current || !torchEnabledRef.current) {
       stopTorchStream();
       return;
     }
@@ -292,6 +310,45 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
       setStatusMessage('Lift to 90° · No hardware torch, using screen glow');
     }
   }, [disable, enabled, initHardwareTorch, stopTorchStream]);
+
+  const toggleTorch = useCallback(async () => {
+    const next = !torchEnabledRef.current;
+    torchEnabledRef.current = next;
+    setTorchEnabled(next);
+
+    if (!next) {
+      setFlashActive(false);
+      torchStatusRef.current = 'off';
+      setTorchStatus('off');
+      stopTorchStream();
+      if (enabledRef.current) {
+        setStatusMessage('Lift to 90° · Torch off (vibrate only)');
+      }
+      return;
+    }
+
+    if (!enabledRef.current) {
+      return;
+    }
+
+    setStatusMessage('Enabling torch...');
+    const status = await initHardwareTorch();
+    if (!enabledRef.current || !torchEnabledRef.current) {
+      stopTorchStream();
+      return;
+    }
+    torchStatusRef.current = status;
+    setTorchStatus(status);
+    if (status === 'hardware-front') {
+      setStatusMessage('Lift to 90° · Front flash ready');
+    } else if (status === 'hardware-rear') {
+      setStatusMessage('Lift to 90° · No front LED, using rear flash');
+    } else if (status === 'denied') {
+      setStatusMessage('Lift to 90° · Camera blocked, using screen glow');
+    } else {
+      setStatusMessage('Lift to 90° · No hardware torch, using screen glow');
+    }
+  }, [initHardwareTorch, stopTorchStream]);
 
   // Strict 90° orientation listener (no simple-tilt or casual acceleration misfires)
   useEffect(() => {
@@ -357,11 +414,13 @@ export function useLiftToBid({ canBid, onBid }: UseLiftToBidOptions) {
 
   return {
     enabled,
+    torchEnabled,
     flashActive,
     torchStatus,
     statusMessage,
     tiltAngle,
     toggle,
+    toggleTorch,
     disable,
   };
 }

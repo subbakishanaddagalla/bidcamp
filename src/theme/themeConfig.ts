@@ -1,7 +1,7 @@
 import type { TeamCode } from '../shared/types.ts';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 
-export type ThemeId = 'daylight' | 'night' | 'sunset' | 'heritage';
+export type ThemeId = 'neon';
 
 export type AccentChoice = 'default' | TeamCode;
 
@@ -37,93 +37,30 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: 'daylight',
-    name: 'Pavilion Daylight',
-    subtitle: 'Crisp alabaster & pitch emerald',
-    isDark: false,
-    swatches: {
-      canvas: '#F4F3EE',
-      surface: '#FFFFFF',
-      stage: '#0E1F1A',
-      accent: '#0B6B4F',
-      ink: '#121816',
-    },
-    defaultAccent: {
-      base: '#0B6B4F',
-      hover: '#08543E',
-      soft: '#EDF7F3',
-      softDark: 'rgba(11, 107, 79, 0.22)',
-      ink: '#FFFFFF',
-      stageHighlight: '#7AD9B3',
-    },
-  },
-  {
-    id: 'night',
-    name: 'Floodlight Night',
-    subtitle: 'Evening stadium green & glowing mint',
+    id: 'neon',
+    name: 'Cyber Neon Stadium',
+    subtitle: 'Electric cyan, laser green & deep cyber midnight',
     isDark: true,
     swatches: {
-      canvas: '#0B1411',
-      surface: '#12201B',
-      stage: '#070E0C',
-      accent: '#18A074',
-      ink: '#F1F5F3',
-    },
-    defaultAccent: {
-      base: '#18A074',
-      hover: '#13855F',
-      soft: 'rgba(24, 160, 116, 0.16)',
-      softDark: 'rgba(24, 160, 116, 0.20)',
-      ink: '#07140F',
-      stageHighlight: '#7AD9B3',
-    },
-  },
-  {
-    id: 'sunset',
-    name: 'Sunset Wankhede',
-    subtitle: 'Golden-hour parchment & stadium copper',
-    isDark: false,
-    swatches: {
-      canvas: '#F5EFE7',
-      surface: '#FFFDF9',
-      stage: '#241814',
-      accent: '#B45309',
-      ink: '#1E1612',
-    },
-    defaultAccent: {
-      base: '#B45309',
-      hover: '#92400E',
-      soft: '#FEF3E7',
-      softDark: 'rgba(180, 83, 9, 0.20)',
+      canvas: '#06090F',
+      surface: '#0D121F',
+      stage: '#03060B',
+      accent: '#00F0FF',
       ink: '#FFFFFF',
-      stageHighlight: '#FBBF6E',
-    },
-  },
-  {
-    id: 'heritage',
-    name: 'Heritage Test',
-    subtitle: 'Classic ivory & pavilion burgundy',
-    isDark: false,
-    swatches: {
-      canvas: '#F5F4F0',
-      surface: '#FFFFFF',
-      stage: '#1E171B',
-      accent: '#8B1E2E',
-      ink: '#181A1F',
     },
     defaultAccent: {
-      base: '#8B1E2E',
-      hover: '#6F1724',
-      soft: '#FBF0F2',
-      softDark: 'rgba(139, 30, 46, 0.20)',
-      ink: '#FFFFFF',
-      stageHighlight: '#F2A3AF',
+      base: '#00F0FF',
+      hover: '#38F4FF',
+      soft: 'rgba(0, 240, 255, 0.14)',
+      softDark: 'rgba(0, 240, 255, 0.18)',
+      ink: '#050811',
+      stageHighlight: '#00FF9D',
     },
   },
 ];
 
 export const DEFAULT_THEME_PREFS: ThemePreferences = {
-  theme: 'daylight',
+  theme: 'neon',
   accent: 'default',
   spotlight: true,
   pitchPattern: false,

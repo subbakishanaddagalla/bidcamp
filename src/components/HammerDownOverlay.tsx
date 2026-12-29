@@ -35,14 +35,14 @@ export const HammerDownOverlay: React.FC<HammerDownOverlayProps> = ({ lastSale, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#121816]/60 p-4 backdrop-blur-sm md:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md md:hidden"
       role="dialog"
       aria-modal="true"
       aria-label={isSold ? `${player.name} sold` : `${player.name} unsold`}
       onClick={() => setDismissedKey(saleKey)}
     >
       <div
-        className="animate-gavel-slam relative w-full max-w-[390px] overflow-hidden rounded-2xl bg-surface shadow-[0_24px_60px_rgba(18,24,22,0.28)]"
+        className="animate-gavel-slam relative w-full max-w-[390px] overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_24px_60px_rgba(0,0,0,0.7)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div

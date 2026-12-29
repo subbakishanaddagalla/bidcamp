@@ -126,6 +126,15 @@ export const CricketGridView: React.FC = () => {
   const finished = solvedCount === 9 || guessesLeft === 0 || revealed;
 
   useEffect(() => {
+    if (selectedCell === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedCell(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedCell]);
+
+  useEffect(() => {
     if (solvedCount === 9 && !revealed) {
       setStats((prev) => {
         const next = {
@@ -212,8 +221,8 @@ export const CricketGridView: React.FC = () => {
     <main className="mx-auto max-w-[960px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
       <div className="flex flex-col gap-5 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-accent-text">
-            Daily Challenge · 3×3 IPL Trivia
+          <div className="text-xs font-semibold text-accent-text">
+            3×3 IPL Trivia Challenge
           </div>
           <h1 className="font-display mt-1 text-4xl font-bold tracking-tight text-ink sm:text-5xl">
             Cricket Grid
@@ -246,42 +255,50 @@ export const CricketGridView: React.FC = () => {
       </div>
 
       {/* Stats Strip */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-surface px-5 py-3.5 text-sm shadow-[0_2px_12px_rgba(18,24,22,0.06)]">
-        <div className="flex flex-wrap items-center gap-6">
-          <div>
-            <span className="text-xs font-medium text-muted">Solved </span>
-            <span className="tabular-nums font-mono font-bold text-accent-text">
-              {solvedCount}/9
-            </span>
+      <div className="mt-6 rounded-xl border border-line bg-surface px-5 py-3.5 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-6">
+            <div>
+              <span className="text-xs font-medium text-muted">Solved </span>
+              <span className="tabular-nums font-mono font-bold text-accent-text">
+                {solvedCount}/9
+              </span>
+            </div>
+            <div>
+              <span className="text-xs font-medium text-muted">Guesses Left </span>
+              <span
+                className={`tabular-nums font-mono font-bold ${
+                  guessesLeft <= 2 ? 'text-crimson' : 'text-gold'
+                }`}
+              >
+                {guessesLeft}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-muted">
+              <Trophy className="h-3.5 w-3.5 text-gold" />
+              <span>
+                Best <strong className="font-mono text-ink">{stats.bestScore}/9</strong> · Won{' '}
+                <strong className="font-mono text-ink">{stats.gridsWon}</strong>
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="text-xs font-medium text-muted">Guesses Left </span>
+
+          {feedback && (
             <span
-              className={`tabular-nums font-mono font-bold ${
-                guessesLeft <= 2 ? 'text-crimson' : 'text-gold'
+              className={`text-xs font-semibold ${
+                feedback.startsWith('Correct') ? 'text-accent-text' : 'text-crimson-strong'
               }`}
             >
-              {guessesLeft}
+              {feedback}
             </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-xs text-muted">
-            <Trophy className="h-3.5 w-3.5 text-gold" />
-            <span>
-              Best <strong className="font-mono text-ink">{stats.bestScore}/9</strong> · Won{' '}
-              <strong className="font-mono text-ink">{stats.gridsWon}</strong>
-            </span>
-          </div>
+          )}
         </div>
-
-        {feedback && (
-          <span
-            className={`text-xs font-semibold ${
-              feedback.startsWith('Correct') ? 'text-accent-text' : 'text-crimson-strong'
-            }`}
-          >
-            {feedback}
-          </span>
-        )}
+        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+          <div
+            className="h-full rounded-full bg-accent transition-all duration-300"
+            style={{ width: `${Math.round((solvedCount / 9) * 100)}%` }}
+          />
+        </div>
       </div>
 
       {/* 3x3 Board (fits cleanly on 375px phones without scrolling) */}
@@ -344,7 +361,7 @@ export const CricketGridView: React.FC = () => {
                           ? 'border-crimson bg-crimson-soft'
                           : revealed
                             ? 'border-line bg-gold-soft'
-                            : 'border-line bg-surface shadow-[0_1px_4px_rgba(18,24,22,0.04)] hover:border-accent hover:bg-surface-alt'
+                            : 'border-line bg-surface hover:border-accent hover:bg-surface-alt'
                     } disabled:cursor-default`}
                   >
                     {solvedPlayer ? (
@@ -365,7 +382,7 @@ export const CricketGridView: React.FC = () => {
                       </>
                     ) : revealed ? (
                       <div className="space-y-0.5 sm:space-y-1">
-                        <div className="hidden sm:block text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        <div className="hidden sm:block text-[10px] font-medium text-muted">
                           Matches
                         </div>
                         {sampleMatches.map((m) => (
@@ -394,7 +411,7 @@ export const CricketGridView: React.FC = () => {
       {finished && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-stage p-6 text-white shadow-md">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-stage-highlight">
+            <div className="text-xs font-semibold text-stage-highlight">
               Grid Complete
             </div>
             <h2 className="font-display mt-1 text-3xl font-bold">
@@ -421,11 +438,11 @@ export const CricketGridView: React.FC = () => {
       {/* Searchable Player Picker Modal */}
       {selectedCell !== null && activeRow && activeCol && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#121816]/50 p-0 sm:items-start sm:p-4 sm:pt-20 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-start sm:p-4 sm:pt-20 backdrop-blur-md"
           onClick={() => setSelectedCell(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-surface p-5 pb-safe shadow-2xl"
+            className="animate-sheet-up w-full max-w-md rounded-t-2xl border border-line sm:rounded-2xl bg-surface p-5 pb-safe shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
@@ -456,8 +473,18 @@ export const CricketGridView: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Type player name..."
-                className="w-full rounded-lg border border-input-line bg-canvas py-2.5 pl-9 pr-3 text-base sm:text-sm text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none"
+                className="w-full rounded-lg border border-input-line bg-canvas py-2.5 pl-9 pr-9 text-base sm:text-sm text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
 
             <ul className="mt-3 max-h-72 divide-y divide-subtle overflow-y-auto">

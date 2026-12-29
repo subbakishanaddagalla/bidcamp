@@ -122,11 +122,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const shuffleVibe = useCallback(() => {
     setPrefs((prev) => {
-      const otherThemes = THEME_PRESETS.filter((t) => t.id !== prev.theme);
-      const nextTheme = otherThemes[Math.floor(Math.random() * otherThemes.length)]?.id ?? 'daylight';
       const choices: AccentChoice[] = ['default', ...DEFAULT_TEAM_ORDER];
       const nextAccent = choices[Math.floor(Math.random() * choices.length)];
-      return { ...prev, theme: nextTheme, accent: nextAccent };
+      return { ...prev, theme: 'neon', accent: nextAccent };
     });
     pulseMorph();
   }, [pulseMorph]);
