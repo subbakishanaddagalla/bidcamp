@@ -106,10 +106,14 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
       if (prev.starterIds.length >= 11) return prev;
       const curOs = prev.starterIds.filter((id) => userPlayersMap.get(id)?.overseas).length;
       if (p.overseas && curOs >= 4) return prev;
+      const nextOs = curOs + (p.overseas ? 1 : 0);
+      const currentImpact = prev.impactPlayerId ? userPlayersMap.get(prev.impactPlayerId) : null;
+      const shouldClearImpact =
+        prev.impactPlayerId === playerId || Boolean(currentImpact?.overseas && nextOs >= 4);
       return {
         ...prev,
         starterIds: [...prev.starterIds, playerId],
-        impactPlayerId: prev.impactPlayerId === playerId ? null : prev.impactPlayerId,
+        impactPlayerId: shouldClearImpact ? null : prev.impactPlayerId,
       };
     });
   };
@@ -767,8 +771,19 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
           </div>
 
           <div className="lg:col-span-5">
-            <div className="text-xs font-medium text-muted">
-              Bench &amp; Impact Pool ({benchPlayers.length})
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-muted">
+                Bench &amp; Impact Pool ({benchPlayers.length})
+              </span>
+              <span
+                className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  starterOverseas >= 4
+                    ? 'bg-crimson-soft text-crimson'
+                    : 'bg-emerald-500/15 text-emerald-400'
+                }`}
+              >
+                XI OS {starterOverseas}/4 · {starterOverseas >= 4 ? 'Indian Impact Only' : 'OS Impact OK'}
+              </span>
             </div>
             <div className="mt-3 space-y-2">
               {benchPlayers.length === 0 ? (
@@ -778,6 +793,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                   const isImpact = lineup.impactPlayerId === p.playerId;
                   const cannotAdd =
                     starters.length >= 11 || (p.overseas && starterOverseas >= 4);
+                  const impactBlockedByOs = Boolean(p.overseas && starterOverseas >= 4 && !isImpact);
                   return (
                     <div
                       key={p.playerId}
@@ -795,19 +811,25 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={impactBlockedByOs}
+                          title={
+                            impactBlockedByOs
+                              ? 'Real IPL rule: overseas Impact Player requires 3 or fewer overseas in Starting XI'
+                              : undefined
+                          }
                           onClick={() =>
                             setLineup((prev) => ({
                               ...prev,
                               impactPlayerId: isImpact ? null : p.playerId,
                             }))
                           }
-                          className={`cursor-pointer rounded px-2 py-1 text-[11px] font-semibold ${
+                          className={`cursor-pointer rounded px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-35 ${
                             isImpact
                               ? 'bg-gold text-[#050811]'
                               : 'bg-subtle text-muted hover:text-ink'
                           }`}
                         >
-                          {isImpact ? 'Impact' : 'Set Impact'}
+                          {isImpact ? 'Impact' : impactBlockedByOs ? 'OS Locked' : 'Set Impact'}
                         </button>
                         <button
                           type="button"

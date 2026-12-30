@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Gavel, Users, Grid3X3, HelpCircle, User, LogOut } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 
@@ -41,18 +41,39 @@ export const Navbar: React.FC<NavbarProps> = ({
         .join('')
     : null;
 
+  const progressRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const updateProgress = () => {
+      if (!progressRef.current) return;
+      const scrollTop = window.scrollY;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0;
+      progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    updateProgress();
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('resize', updateProgress);
+    };
+  }, [activeView, inActiveRoom]);
+
   return (
-    <header className="sticky top-0 z-40 h-14 sm:h-16 border-b border-line bg-canvas/90 backdrop-blur-md transition-colors duration-200 overflow-x-clip">
-      <div className="mx-auto flex h-full max-w-[1320px] items-center justify-between gap-2 sm:gap-8 px-3 sm:px-8">
+    <header className="sticky top-0 z-40 h-14 sm:h-16 border-b border-line bg-canvas/90 backdrop-blur-xl transition-colors duration-200 overflow-x-clip">
+      <div className="mx-auto flex h-full max-w-[1320px] items-center justify-between gap-1.5 sm:gap-8 px-2.5 sm:px-8">
         {/* Zone 1: Wordmark + creator signature */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
           className="cursor-pointer group flex min-w-0 flex-1 md:flex-initial items-center gap-2 sm:gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-md"
         >
-          <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition-transform duration-150 group-hover:scale-[1.04]">
-            <Gavel className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[2.2]" />
-          </span>
+          <img
+            src="/assets/aistudio/image_ecc051bb.png"
+            alt="BidCamp logo"
+            className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl object-cover ring-1 ring-white/20 shadow-md transition-transform duration-200 group-hover:scale-105"
+          />
           <span className="flex min-w-0 flex-col leading-none text-left">
             <span className="font-display truncate text-lg sm:text-2xl font-bold tracking-wide text-ink">
               BidCamp
@@ -124,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenCreate}
-              className="cursor-pointer inline-flex min-h-[36px] sm:min-h-[40px] items-center justify-center whitespace-nowrap shrink-0 rounded-lg bg-accent px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="bc-cta-shimmer cursor-pointer inline-flex min-h-[36px] sm:min-h-[40px] items-center justify-center whitespace-nowrap shrink-0 rounded-full bg-accent px-3.5 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-accent-ink hover:bg-accent-hover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               <span className="sm:hidden">Host</span>
               <span className="hidden sm:inline">Host Room</span>
@@ -132,6 +153,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </div>
       </div>
+      <div
+        ref={progressRef}
+        aria-hidden="true"
+        className="bc-scroll-rail pointer-events-none absolute bottom-0 left-0 right-0 h-[2px]"
+        style={{ transform: 'scaleX(0)' }}
+      />
     </header>
   );
 };
@@ -157,9 +184,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md pb-safe md:hidden transition-colors duration-200"
+      className="pb-safe fixed bottom-2 left-3 right-3 z-40 rounded-2xl border border-white/12 bg-surface/88 backdrop-blur-xl shadow-[0_12px_34px_rgba(0,0,0,0.58)] md:hidden transition-colors duration-200"
     >
-      <div className="grid h-14 grid-cols-4 items-center px-1">
+      <div className="grid h-[54px] grid-cols-4 items-center gap-1 px-1.5">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -168,18 +195,16 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`cursor-pointer relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors active:scale-95 ${
-                isActive ? 'text-accent-text' : 'text-muted hover:text-ink'
+              className={`cursor-pointer relative flex h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-200 active:scale-95 ${
+                isActive
+                  ? 'bg-accent-soft text-accent-text shadow-[inset_0_0_0_1px_rgba(var(--bc-spot-rgb),0.28)]'
+                  : 'text-muted hover:text-ink'
               }`}
             >
-              <Icon className="h-5 w-5" />
-              <span className="text-[11px] font-semibold leading-none">{item.label}</span>
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 h-0.5 w-8 rounded-full bg-accent"
-                />
-              )}
+              <Icon className={`h-[18px] w-[18px] ${isActive ? 'bc-nav-pop' : ''}`} />
+              <span className="text-[10px] font-semibold leading-none tracking-tight">
+                {item.label}
+              </span>
             </button>
           );
         })}

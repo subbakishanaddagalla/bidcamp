@@ -1,8 +1,9 @@
 import type { AuctionFormat, AuctionSetId, Player } from '../shared/types.ts';
 import { EXTRA_PLAYERS } from './extraPlayers.ts';
 import { MEGA_EXTRA_PLAYERS } from './megaExtraPlayers.ts';
+import { MEGA_2025_EXTRA_PLAYERS } from './mega2025ExtraPlayers.ts';
 
-export const IPL_PLAYERS: Player[] = [
+const RAW_IPL_PLAYERS: Player[] = [
   // ===================== MARQUEE SET =====================
   {
     id: 'virat-kohli',
@@ -1629,9 +1630,56 @@ export const IPL_PLAYERS: Player[] = [
     franchises: ['DC'],
   },
   ...MEGA_EXTRA_PLAYERS,
+  ...MEGA_2025_EXTRA_PLAYERS,
 ];
 
-export const PLAYERS: Player[] = [...IPL_PLAYERS, ...EXTRA_PLAYERS];
+const OFFICIAL_BASE_SLABS = [30, 40, 50, 75, 100, 125, 150, 200];
+
+function snapBasePriceToOfficialSlab(rawLakhs: number): number {
+  let best = OFFICIAL_BASE_SLABS[0];
+  let bestDiff = Math.abs(rawLakhs - best);
+  for (const slab of OFFICIAL_BASE_SLABS) {
+    const diff = Math.abs(rawLakhs - slab);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = slab;
+    }
+  }
+  return best;
+}
+
+function resolveSplitUncappedSet(player: Player): Exclude<AuctionSetId, 'ACCELERATED'> {
+  if (player.setId !== 'UNCAPPED') return player.setId;
+  if (player.role === 'BAT') return 'UNCAPPED_BAT';
+  if (player.role === 'WK') return 'UNCAPPED_WK';
+  if (player.role === 'AR') return 'UNCAPPED_AR';
+  const bowl = (player.bowlingStyle || '').toLowerCase();
+  const isSpin =
+    bowl.includes('spin') ||
+    bowl.includes('orthodox') ||
+    bowl.includes('legbreak') ||
+    bowl.includes('offbreak') ||
+    bowl.includes('wrist') ||
+    bowl.includes('chinaman') ||
+    bowl.includes('googly') ||
+    bowl.includes('break');
+  return isSpin ? 'UNCAPPED_SPIN' : 'UNCAPPED_FAST';
+}
+
+function normalizePlayerForIplRules(player: Player): Player {
+  return {
+    ...player,
+    setId: resolveSplitUncappedSet(player),
+    basePriceLakhs: snapBasePriceToOfficialSlab(player.basePriceLakhs),
+  };
+}
+
+export const IPL_PLAYERS: Player[] = RAW_IPL_PLAYERS.map(normalizePlayerForIplRules);
+
+export const PLAYERS: Player[] = [
+  ...IPL_PLAYERS,
+  ...EXTRA_PLAYERS.map(normalizePlayerForIplRules),
+];
 
 export const PLAYER_MAP: Record<string, Player> = PLAYERS.reduce(
   (acc, p) => {
@@ -1648,7 +1696,11 @@ const SET_ORDER: Exclude<AuctionSetId, 'ACCELERATED'>[] = [
   'ALL_ROUNDERS',
   'FAST_BOWLERS',
   'SPINNERS',
-  'UNCAPPED',
+  'UNCAPPED_BAT',
+  'UNCAPPED_WK',
+  'UNCAPPED_AR',
+  'UNCAPPED_FAST',
+  'UNCAPPED_SPIN',
 ];
 
 function shuffle<T>(items: T[]): T[] {
@@ -1709,10 +1761,12 @@ export function buildAuctionQueue(
 ): string[] {
   const queue: string[] = [];
   const skip = excludeIds ?? new Set<string>();
+  const normalizedIpl = PLAYERS.filter((p) => !p.pool || p.pool === 'IPL');
+  const normalizedExtra = PLAYERS.filter((p) => p.pool === 'WPL' || p.pool === 'LEGENDS');
 
   if (format === 'WPL') {
-    const wplPool = EXTRA_PLAYERS.filter((p) => p.pool === 'WPL' && !skip.has(p.id));
-    const bonusPool = shuffle(IPL_PLAYERS.filter((p) => !skip.has(p.id))).slice(0, 24);
+    const wplPool = normalizedExtra.filter((p) => p.pool === 'WPL' && !skip.has(p.id));
+    const bonusPool = shuffle(normalizedIpl.filter((p) => !skip.has(p.id))).slice(0, 24);
     for (const setId of SET_ORDER) {
       const group = wplPool.filter((p) => p.setId === setId);
       queue.push(...shuffle(group).map((p) => p.id));
@@ -1722,9 +1776,9 @@ export function buildAuctionQueue(
   }
 
   if (format === 'LEGENDS') {
-    const legends = EXTRA_PLAYERS.filter((p) => p.pool === 'LEGENDS' && !skip.has(p.id));
+    const legends = normalizedExtra.filter((p) => p.pool === 'LEGENDS' && !skip.has(p.id));
     const modernIcons = shuffle(
-      IPL_PLAYERS.filter((p) => p.rating >= 88 && !skip.has(p.id))
+      normalizedIpl.filter((p) => p.rating >= 88 && !skip.has(p.id))
     ).slice(0, 40);
     const combined = [...legends, ...modernIcons];
     for (const setId of SET_ORDER) {
@@ -1734,7 +1788,7 @@ export function buildAuctionQueue(
     return queue;
   }
 
-  const basePool = IPL_PLAYERS.filter((p) => !skip.has(p.id));
+  const basePool = normalizedIpl.filter((p) => !skip.has(p.id));
 
   if (format === 'MEGA') {
     for (const setId of SET_ORDER) {
@@ -1747,12 +1801,17 @@ export function buildAuctionQueue(
   if (format === 'MINI') {
     const quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number> = {
       MARQUEE: 12,
-      BATTERS: 20,
-      WICKETKEEPERS: 14,
-      ALL_ROUNDERS: 22,
-      FAST_BOWLERS: 24,
-      SPINNERS: 14,
-      UNCAPPED: 14,
+      BATTERS: 46,
+      WICKETKEEPERS: 28,
+      ALL_ROUNDERS: 46,
+      FAST_BOWLERS: 50,
+      SPINNERS: 27,
+      UNCAPPED: 34,
+      UNCAPPED_BAT: 34,
+      UNCAPPED_WK: 18,
+      UNCAPPED_AR: 38,
+      UNCAPPED_FAST: 40,
+      UNCAPPED_SPIN: 20,
     };
     for (const setId of SET_ORDER) {
       const group = shuffle(basePool.filter((p) => p.setId === setId));
@@ -1770,6 +1829,11 @@ export function buildAuctionQueue(
     FAST_BOWLERS: 14,
     SPINNERS: 8,
     UNCAPPED: 8,
+    UNCAPPED_BAT: 3,
+    UNCAPPED_WK: 2,
+    UNCAPPED_AR: 2,
+    UNCAPPED_FAST: 3,
+    UNCAPPED_SPIN: 2,
   };
   for (const setId of SET_ORDER) {
     const group = shuffle(basePool.filter((p) => p.setId === setId));

@@ -577,3 +577,107 @@ export function playSoundboardSting(soundId: 'STEAL' | 'WAR_HORN' | 'BIG_MONEY' 
   }
 }
 
+export function playHeartbeatPulse(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const thump = (offset: number, startFreq: number, vol: number) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, now + offset);
+    osc.frequency.exponentialRampToValueAtTime(42, now + offset + 0.14);
+    gain.gain.setValueAtTime(0.001, now + offset);
+    gain.gain.linearRampToValueAtTime(vol, now + offset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.18);
+  };
+
+  thump(0, 92, 0.13);
+  thump(0.18, 78, 0.085);
+}
+
+export function playBluffSting(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(340, now + 0.09);
+  osc.frequency.exponentialRampToValueAtTime(610, now + 0.19);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.08, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.26);
+}
+
+export function playLightningCrackSound(mode: 'SOLD' | 'UNSOLD'): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  // Filtered noise burst for electric crack / thunder
+  const bufferSize = Math.floor(ctx.sampleRate * 0.48);
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.14));
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = mode === 'SOLD' ? 'bandpass' : 'lowpass';
+  filter.frequency.setValueAtTime(mode === 'SOLD' ? 1400 : 880, now);
+  filter.frequency.exponentialRampToValueAtTime(mode === 'SOLD' ? 280 : 120, now + 0.42);
+  filter.Q.value = mode === 'SOLD' ? 0.9 : 1.4;
+
+  const nGain = ctx.createGain();
+  nGain.gain.setValueAtTime(mode === 'SOLD' ? 0.16 : 0.24, now);
+  nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+
+  noise.connect(filter);
+  filter.connect(nGain);
+  nGain.connect(ctx.destination);
+  noise.start(now);
+
+  // Sub-bass impact thump
+  const sub = ctx.createOscillator();
+  const sGain = ctx.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(mode === 'SOLD' ? 135 : 105, now);
+  sub.frequency.exponentialRampToValueAtTime(32, now + 0.28);
+  sGain.gain.setValueAtTime(mode === 'SOLD' ? 0.22 : 0.26, now);
+  sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+  sub.connect(sGain);
+  sGain.connect(ctx.destination);
+  sub.start(now);
+  sub.stop(now + 0.34);
+
+  if (mode === 'UNSOLD') {
+    // Crisp wood-snap crack transient
+    const snap = ctx.createOscillator();
+    const snapGain = ctx.createGain();
+    snap.type = 'sawtooth';
+    snap.frequency.setValueAtTime(620, now + 0.015);
+    snap.frequency.exponentialRampToValueAtTime(95, now + 0.1);
+    snapGain.gain.setValueAtTime(0.14, now + 0.015);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    snap.connect(snapGain);
+    snapGain.connect(ctx.destination);
+    snap.start(now + 0.015);
+    snap.stop(now + 0.12);
+  }
+}
+
+
+

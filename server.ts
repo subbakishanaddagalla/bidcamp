@@ -10,20 +10,31 @@ import {
   AuctionReaction,
   AuctionSettings,
   AuctioneerMode,
+  BLUFF_CALLOUTS,
   BidLogEntry,
   BidWarState,
   BiddingWarHighlight,
+  BluffCalloutId,
+  BluffEvent,
   BoughtPlayer,
   ChatMessage,
   ClientToServerMessage,
   CustomPlayerInput,
   DuelQuestion,
   DuelRoomState,
+  MAX_ACCELERATED_NOMINATIONS_PER_TEAM,
+  MAX_CAPPED_RETENTIONS,
   MAX_RETENTION_PICKS,
+  MAX_UNCAPPED_RETENTIONS,
+  MINI_OVERSEAS_FEE_CAP_LAKHS,
+  MIN_SQUAD_FOR_QUALIFICATION,
+  OFFICIAL_BASE_PRICE_SLABS_LAKHS,
   Player,
   PublicRoomSummary,
   RoomState,
   SOUNDBOARD_ITEMS,
+  SaleVoteChoice,
+  SaleVoteSummary,
   SealedBidEntry,
   ServerToClientMessage,
   SoundboardEvent,
@@ -107,6 +118,8 @@ interface InternalRoom {
   sealedRevealActionAt: number | null;
   lastCompletedLotSnapshot: CompletedLotSnapshot | null;
   lastSoundboardAt: Map<string, number>;
+  lastBluffAt: Map<string, number>;
+  saleVotes: Map<string, Map<string, SaleVoteChoice>>;
 }
 
 interface InternalDuel {
@@ -182,11 +195,12 @@ function applyRetentionsToRoom(room: InternalRoom, enabled: boolean): void {
   for (const team of state.teams) {
     team.players = [];
     team.purseLakhs = basePurse;
-    team.rtmRemaining = state.settings.enableRtm
-      ? state.settings.format === 'EXPRESS'
-        ? 1
-        : 2
-      : 0;
+    team.rtmRemaining =
+      state.settings.enableRtm && isRtmAllowedForFormat(state.settings.format)
+        ? state.settings.format === 'EXPRESS'
+          ? 1
+          : 2
+        : 0;
 
     if (enabled && state.settings.format !== 'WPL' && state.settings.format !== 'LEGENDS') {
       const list = FRANCHISE_RETENTIONS[team.teamCode] ?? [];
@@ -232,6 +246,23 @@ function seedRetentionChoices(room: InternalRoom): void {
   state.retentionChoices = choices;
 }
 
+function snapToOfficialBaseSlab(rawLakhs: number): number {
+  let best: number = OFFICIAL_BASE_PRICE_SLABS_LAKHS[0];
+  let bestDiff = Math.abs(rawLakhs - best);
+  for (const slab of OFFICIAL_BASE_PRICE_SLABS_LAKHS) {
+    const diff = Math.abs(rawLakhs - slab);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = slab;
+    }
+  }
+  return best;
+}
+
+function isRtmAllowedForFormat(format: AuctionFormat): boolean {
+  return format === 'MEGA' || format === 'EXPRESS';
+}
+
 function applyCustomRetentionChoices(room: InternalRoom): void {
   const { state } = room;
   const basePurse = state.settings.initialPurseLakhs;
@@ -243,20 +274,29 @@ function applyCustomRetentionChoices(room: InternalRoom): void {
     team.purseLakhs = basePurse;
     const rawPicks = (choices[team.teamCode] ?? []).slice(0, MAX_RETENTION_PICKS);
     const uniquePicks: string[] = [];
+    let cappedPicked = 0;
+    let uncappedPicked = 0;
     for (const id of rawPicks) {
-      if (!PLAYER_MAP[id]) continue;
+      const p = PLAYER_MAP[id];
+      if (!p) continue;
       if (retainedIds.has(id)) continue;
       if (uniquePicks.includes(id)) continue;
+      if (p.capped && cappedPicked >= MAX_CAPPED_RETENTIONS) continue;
+      if (!p.capped && uncappedPicked >= MAX_UNCAPPED_RETENTIONS) continue;
       uniquePicks.push(id);
+      if (p.capped) cappedPicked++;
+      else uncappedPicked++;
     }
 
     let keptCount = 0;
+    let cappedSlabIdx = 0;
     for (const id of uniquePicks) {
       const p = PLAYER_MAP[id];
       if (!p) continue;
-      const cost = getRetentionSlabLakhs(keptCount, p.capped);
+      const cost = getRetentionSlabLakhs(cappedSlabIdx, p.capped);
       if (team.purseLakhs < cost) continue;
       team.purseLakhs -= cost;
+      if (p.capped) cappedSlabIdx++;
       retainedIds.add(p.id);
       keptCount++;
       team.players.push({
@@ -360,7 +400,8 @@ function createRoom(params: {
     aiSpeed: params.aiSpeed || 'NORMAL',
     includeAccelerated: true,
     enableRetentions: Boolean(params.enableRetentions),
-    enableRtm: params.enableRtm !== false,
+    // Real IPL rule: RTM cards are only allowed in Mega Auctions (and Express quick mode), not Mini/WPL/Legends.
+    enableRtm: params.enableRtm !== false && isRtmAllowedForFormat(params.format),
     includeAiPlayers: params.isPublic ? true : params.includeAiPlayers !== false,
     enforceMin18Rule,
     auctioneerMode,
@@ -397,7 +438,7 @@ function createRoom(params: {
         battingStyle: 'Right-hand bat',
         bowlingStyle: cp.role === 'BOWL' || cp.role === 'AR' ? 'Right-arm medium' : 'None',
         setId: 'MARQUEE',
-        basePriceLakhs: Math.max(20, Math.min(500, Number(cp.basePriceLakhs) || 50)),
+        basePriceLakhs: snapToOfficialBaseSlab(Number(cp.basePriceLakhs) || 50),
         rating: Math.max(65, Math.min(98, Number(cp.rating) || 82)),
         age: 24,
         capped: true,
@@ -452,6 +493,9 @@ function createRoom(params: {
     customPlayers,
     lastSale: null,
     acceleratedStarted: false,
+    acceleratedPass: 0,
+    acceleratedNominations: {},
+    welfareFundLakhs: 0,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     roundNumber: 1,
@@ -479,6 +523,8 @@ function createRoom(params: {
     sealedRevealActionAt: null,
     lastCompletedLotSnapshot: null,
     lastSoundboardAt: new Map(),
+    lastBluffAt: new Map(),
+    saleVotes: new Map(),
   };
 
   applyRetentionsToRoom(room, settings.enableRetentions);
@@ -839,9 +885,10 @@ function startNextPlayer(room: InternalRoom): void {
   room.sealedRevealActionAt = null;
 
   if (state.currentPlayerIndex >= state.queueIds.length) {
+    const passCount = state.acceleratedPass ?? (state.acceleratedStarted ? 1 : 0);
     if (
       state.settings.includeAccelerated &&
-      !state.acceleratedStarted &&
+      passCount < 2 &&
       state.unsoldIds.length > 0
     ) {
       state.phase = 'ROUND_BREAK';
@@ -849,12 +896,34 @@ function startNextPlayer(room: InternalRoom): void {
       state.timerEndsAt = null;
       state.timerRemainingSec = 0;
       room.phaseTransitionAt = null;
+      // Reset team nomination sheet and auto-seed smart AI picks
+      const seededNoms: Partial<Record<TeamCode, string[]>> = {};
+      if (state.settings.includeAiPlayers) {
+        const unsoldPlayers = state.unsoldIds
+          .map((id) => getRoomPlayer(room, id))
+          .filter((p): p is Player => Boolean(p));
+        for (const team of state.teams) {
+          if (!team.isAI) continue;
+          const picks = [...unsoldPlayers]
+            .sort((a, b) => b.rating - a.rating)
+            .filter((p) => canTeamBid(room, team, p, p.basePriceLakhs, true).ok)
+            .slice(0, 3)
+            .map((p) => p.id);
+          if (picks.length > 0) seededNoms[team.teamCode] = picks;
+        }
+      }
+      state.acceleratedNominations = seededNoms;
+
+      const atRiskTeams = state.settings.enforceMin18Rule
+        ? state.teams.filter((t) => t.players.length < MIN_SQUAD_FOR_QUALIFICATION).map((t) => t.teamCode)
+        : [];
+      const passLabel = passCount === 0 ? 'Accelerated Pass 1' : 'Accelerated Pass 2 (Final Chance)';
       pushLog(room, {
         teamCode: state.teams[0].teamCode,
         amountLakhs: 0,
         managerName: 'Auctioneer',
         type: 'SYSTEM',
-        message: `Main pool complete · ${state.unsoldIds.length} unsold player${state.unsoldIds.length > 1 ? 's' : ''} ready for nomination`,
+        message: `${passLabel} open · ${state.unsoldIds.length} unsold player${state.unsoldIds.length > 1 ? 's' : ''} ready for team nominations${atRiskTeams.length > 0 ? ` · Under 18 DQ risk: ${atRiskTeams.join(', ')}` : ''}`,
       });
       broadcastState(room);
       return;
@@ -1010,6 +1079,17 @@ function completeSale(
     winningTeam.rtmRemaining = Math.max(0, winningTeam.rtmRemaining - 1);
   }
 
+  // Mini Auction Overseas "Maximum Fee" Cap (IPL 2025/2026 rule)
+  const isMiniOverseasCapTriggered =
+    state.settings.format === 'MINI' && player.overseas && price > MINI_OVERSEAS_FEE_CAP_LAKHS;
+  const cappedPayoutLakhs = isMiniOverseasCapTriggered ? MINI_OVERSEAS_FEE_CAP_LAKHS : undefined;
+  const welfareExcessLakhs = isMiniOverseasCapTriggered
+    ? price - MINI_OVERSEAS_FEE_CAP_LAKHS
+    : undefined;
+  if (welfareExcessLakhs && welfareExcessLakhs > 0) {
+    state.welfareFundLakhs = (state.welfareFundLakhs ?? 0) + welfareExcessLakhs;
+  }
+
   const bought: BoughtPlayer = {
     playerId: player.id,
     name: player.name,
@@ -1022,6 +1102,8 @@ function completeSale(
     soldAt: Date.now(),
     teamCode: winningTeam.teamCode,
     viaRtm,
+    cappedPayoutLakhs,
+    welfareExcessLakhs,
   };
   winningTeam.players.push(bought);
   state.soldHistory = [bought, ...state.soldHistory];
@@ -1069,7 +1151,9 @@ function completeSale(
     type: viaRtm ? 'RTM' : 'SOLD',
     message: viaRtm
       ? `${player.name} retained by ${FRANCHISE_MAP[winningTeam.teamCode].name} via RTM`
-      : `${player.name} SOLD to ${FRANCHISE_MAP[winningTeam.teamCode].name}`,
+      : isMiniOverseasCapTriggered
+        ? `${player.name} SOLD to ${FRANCHISE_MAP[winningTeam.teamCode].name} · Fee capped at ₹18 Cr (${formatCompactCurrency(welfareExcessLakhs ?? 0)} to BCCI Welfare Fund)`
+        : `${player.name} SOLD to ${FRANCHISE_MAP[winningTeam.teamCode].name}`,
   });
 
   state.timerEndsAt = null;
@@ -1077,10 +1161,10 @@ function completeSale(
   state.currentPlayerIndex++;
   const pauseMs =
     state.settings.auctioneerMode === 'BLITZ' || state.settings.aiSpeed === 'FAST'
-      ? 1450
+      ? 3200
       : state.settings.auctioneerMode === 'DRAMA' || state.settings.aiSpeed === 'DRAMATIC'
-        ? 3000
-        : 2200;
+        ? 4800
+        : 4000;
   room.phaseTransitionAt = Date.now() + pauseMs;
   broadcastState(room);
 }
@@ -1094,8 +1178,12 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
     const winnerCode = state.currentBidderTeam;
     const price = state.currentBidLakhs;
 
-    // Check RTM eligibility ONLY for the player's most recent (previous) franchise
-    if (state.settings.enableRtm && !state.acceleratedStarted) {
+    // Check RTM eligibility ONLY in Mega/Express (never Mini), and ONLY for the player's most recent franchise
+    if (
+      state.settings.enableRtm &&
+      isRtmAllowedForFormat(state.settings.format) &&
+      !state.acceleratedStarted
+    ) {
       const previousFranchise =
         player.franchises.length > 0
           ? player.franchises[player.franchises.length - 1]
@@ -1118,6 +1206,9 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
           winningTeam: winnerCode,
           rtmTeam: rtmTeam.teamCode,
           amountLakhs: price,
+          originalBidLakhs: price,
+          stage: 'RTM_CALL',
+          hikeApplied: false,
           expiresAt: Date.now() + 10000,
           remainingSec: 10,
         };
@@ -1130,7 +1221,7 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
           amountLakhs: price,
           managerName: rtmTeam.managerName,
           type: 'RTM',
-          message: `RTM card available for previous franchise ${rtmTeam.teamCode} on ${player.name}`,
+          message: `RTM Step 1/3: Previous franchise ${rtmTeam.teamCode} may raise RTM card on ${player.name}`,
         });
         broadcastState(room);
         return;
@@ -1163,10 +1254,10 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
   state.currentPlayerIndex++;
   const pauseMs =
     state.settings.aiSpeed === 'FAST'
-      ? 1400
+      ? 3200
       : state.settings.aiSpeed === 'DRAMATIC'
-        ? 2600
-        : 1900;
+        ? 4900
+        : 4200;
   room.phaseTransitionAt = Date.now() + pauseMs;
   broadcastState(room);
 }
@@ -1226,7 +1317,7 @@ setInterval(() => {
           state.sealedBid = null;
           state.phase = 'UNSOLD';
           state.currentPlayerIndex++;
-          room.phaseTransitionAt = Date.now() + 1800;
+          room.phaseTransitionAt = Date.now() + 3600;
           broadcastState(room);
         }
       }
@@ -1266,27 +1357,106 @@ setInterval(() => {
 
       if (room.rtmAiDecisionAt && now >= room.rtmAiDecisionAt) {
         const pending = state.pendingRtm;
-        const rtmTeam = state.teams.find((t) => t.teamCode === pending.rtmTeam);
         const vals = getOrBuildPlayerValuations(room, pending.player);
+        if (pending.stage === 'RTM_CALL') {
+          const rtmTeam = state.teams.find((t) => t.teamCode === pending.rtmTeam);
+          const val = vals.get(pending.rtmTeam) ?? 0;
+          const shouldRaise =
+            rtmTeam &&
+            pending.player.rating >= 86 &&
+            pending.amountLakhs <= val * 1.15 &&
+            canTeamBid(room, rtmTeam, pending.player, pending.amountLakhs, true).ok;
+          if (!shouldRaise) {
+            completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
+          } else {
+            const winTeam = state.teams.find((t) => t.teamCode === pending.winningTeam);
+            pending.stage = 'FINAL_HIKE';
+            pending.expiresAt = Date.now() + 12000;
+            pending.remainingSec = 12;
+            state.timerEndsAt = pending.expiresAt;
+            state.timerRemainingSec = 12;
+            room.rtmAiDecisionAt =
+              winTeam && winTeam.isAI && state.settings.includeAiPlayers ? Date.now() + 2000 : null;
+            pushLog(room, {
+              teamCode: pending.rtmTeam,
+              amountLakhs: pending.amountLakhs,
+              managerName: rtmTeam.managerName,
+              type: 'RTM',
+              message: `RTM Step 2/3: ${pending.rtmTeam} raised RTM! ${pending.winningTeam} gets one final chance to hike ${pending.player.name}.`,
+            });
+            broadcastState(room);
+          }
+          continue;
+        }
+
+        if (pending.stage === 'FINAL_HIKE') {
+          const winTeam = state.teams.find((t) => t.teamCode === pending.winningTeam);
+          const val = vals.get(pending.winningTeam) ?? 0;
+          const hikeStep = Math.max(50, Math.round((val * 0.12) / 25) * 25);
+          const candidateHike = pending.amountLakhs + hikeStep;
+          const canAfford =
+            winTeam && canTeamBid(room, winTeam, pending.player, candidateHike, true).ok;
+          if (winTeam && canAfford && candidateHike <= val * 1.2) {
+            pending.amountLakhs = candidateHike;
+            pending.hikeApplied = true;
+            const rtmTeam = state.teams.find((t) => t.teamCode === pending.rtmTeam);
+            if (!rtmTeam || !canTeamBid(room, rtmTeam, pending.player, candidateHike, true).ok) {
+              pushLog(room, {
+                teamCode: pending.winningTeam,
+                amountLakhs: candidateHike,
+                managerName: winTeam.managerName,
+                type: 'RTM',
+                message: `${pending.winningTeam} hiked to ${formatCompactCurrency(candidateHike)} — priced out ${pending.rtmTeam}'s RTM!`,
+              });
+              completeSale(room, pending.player, pending.winningTeam, candidateHike, false);
+              continue;
+            }
+            pending.stage = 'FINAL_MATCH';
+            pending.expiresAt = Date.now() + 10000;
+            pending.remainingSec = 10;
+            state.timerEndsAt = pending.expiresAt;
+            state.timerRemainingSec = 10;
+            room.rtmAiDecisionAt =
+              rtmTeam.isAI && state.settings.includeAiPlayers ? Date.now() + 1800 : null;
+            pushLog(room, {
+              teamCode: pending.winningTeam,
+              amountLakhs: candidateHike,
+              managerName: winTeam.managerName,
+              type: 'RTM',
+              message: `RTM Step 3/3: ${pending.winningTeam} raised final bid to ${formatCompactCurrency(candidateHike)}! ${pending.rtmTeam} to match or walk away.`,
+            });
+            broadcastState(room);
+          } else {
+            completeSale(room, pending.player, pending.rtmTeam, pending.amountLakhs, true);
+          }
+          continue;
+        }
+
+        // FINAL_MATCH stage AI decision
+        const rtmTeam = state.teams.find((t) => t.teamCode === pending.rtmTeam);
         const val = vals.get(pending.rtmTeam) ?? 0;
-        const shouldUse =
+        const shouldMatch =
           rtmTeam &&
-          pending.player.rating >= 88 &&
-          pending.amountLakhs <= val * 1.15 &&
+          pending.amountLakhs <= val * 1.18 &&
           canTeamBid(room, rtmTeam, pending.player, pending.amountLakhs, true).ok;
         completeSale(
           room,
           pending.player,
-          shouldUse ? pending.rtmTeam : pending.winningTeam,
+          shouldMatch ? pending.rtmTeam : pending.winningTeam,
           pending.amountLakhs,
-          Boolean(shouldUse)
+          Boolean(shouldMatch)
         );
         continue;
       }
 
       if (remMs <= 0) {
         const pending = state.pendingRtm;
-        completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
+        if (pending.stage === 'FINAL_HIKE') {
+          // Highest bidder skipped the final hike window → RTM team wins at original price
+          completeSale(room, pending.player, pending.rtmTeam, pending.amountLakhs, true);
+        } else {
+          completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
+        }
       }
       continue;
     }
@@ -1989,10 +2159,15 @@ async function bootstrap() {
         if (room) {
           room.clients.delete(client);
           if (client.sessionId) {
-            const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
-            if (team) {
-              team.connected = false;
-              broadcastState(room);
+            const stillConnected = Array.from(room.clients).some(
+              (other) => other.sessionId === client.sessionId
+            );
+            if (!stillConnected) {
+              const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+              if (team && team.connected) {
+                team.connected = false;
+                broadcastState(room);
+              }
             }
           }
         }
@@ -2002,10 +2177,15 @@ async function bootstrap() {
         const duel = duels.get(client.duelId);
         if (duel) {
           duel.clients.delete(client);
-          const p = duel.state.players.find((pl) => pl.sessionId === client.sessionId);
-          if (p) {
-            p.connected = false;
-            broadcastDuel(duel);
+          const stillConnected = Array.from(duel.clients).some(
+            (other) => other.sessionId === client.sessionId
+          );
+          if (!stillConnected) {
+            const p = duel.state.players.find((pl) => pl.sessionId === client.sessionId);
+            if (p && p.connected) {
+              p.connected = false;
+              broadcastDuel(duel);
+            }
           }
         }
         client.duelId = null;
@@ -2251,7 +2431,7 @@ async function bootstrap() {
                 amountLakhs: 0,
                 managerName: 'Auctioneer',
                 type: 'SYSTEM',
-                message: 'Retention & RTM Strategy Room open! Pick up to 4 players per franchise.',
+                message: 'Retention & RTM Strategy Room open! Keep up to 6 players (max 5 capped, max 2 uncapped).',
               });
               broadcastState(room);
               return;
@@ -2289,7 +2469,23 @@ async function bootstrap() {
             if (current.length >= MAX_RETENTION_PICKS) {
               send(ws, {
                 type: 'room:error',
-                error: `Maximum ${MAX_RETENTION_PICKS} retentions allowed per franchise.`,
+                error: `Maximum ${MAX_RETENTION_PICKS} total retentions allowed per franchise.`,
+              });
+              return;
+            }
+            const cappedCount = current.filter((id) => PLAYER_MAP[id]?.capped).length;
+            const uncappedCount = current.filter((id) => PLAYER_MAP[id] && !PLAYER_MAP[id].capped).length;
+            if (player.capped && cappedCount >= MAX_CAPPED_RETENTIONS) {
+              send(ws, {
+                type: 'room:error',
+                error: `Maximum ${MAX_CAPPED_RETENTIONS} capped retentions allowed per franchise.`,
+              });
+              return;
+            }
+            if (!player.capped && uncappedCount >= MAX_UNCAPPED_RETENTIONS) {
+              send(ws, {
+                type: 'room:error',
+                error: `Maximum ${MAX_UNCAPPED_RETENTIONS} uncapped Indian retentions allowed per franchise.`,
               });
               return;
             }
@@ -2303,11 +2499,14 @@ async function bootstrap() {
                 return;
               }
             }
-            const nextCost =
-              current.reduce((sum, id, idx) => {
-                const p = PLAYER_MAP[id];
-                return sum + (p ? getRetentionSlabLakhs(idx, p.capped) : 0);
-              }, 0) + getRetentionSlabLakhs(current.length, player.capped);
+            let cappedSlabIdx = 0;
+            let nextCost = 0;
+            for (const id of [...current, player.id]) {
+              const p = PLAYER_MAP[id];
+              if (!p) continue;
+              nextCost += getRetentionSlabLakhs(cappedSlabIdx, p.capped);
+              if (p.capped) cappedSlabIdx++;
+            }
             if (nextCost > room.state.settings.initialPurseLakhs) {
               send(ws, {
                 type: 'room:error',
@@ -2438,12 +2637,41 @@ async function bootstrap() {
         case 'auction:rtm_decision': {
           if (room.state.phase !== 'RTM_DECISION' || !room.state.pendingRtm) return;
           const pending = room.state.pendingRtm;
+          if (pending.stage === 'FINAL_HIKE') return;
           const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
           if (!team || team.teamCode !== pending.rtmTeam) {
             send(ws, { type: 'room:error', error: 'Only the RTM franchise can decide.' });
             return;
           }
           const useIt = Boolean(msg.useRtm);
+          if (pending.stage === 'RTM_CALL') {
+            if (!useIt) {
+              completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
+              break;
+            }
+            // Move to Step 2/3: Winning team gets ONE final hike chance
+            const winTeam = room.state.teams.find((t) => t.teamCode === pending.winningTeam);
+            pending.stage = 'FINAL_HIKE';
+            pending.expiresAt = Date.now() + 12000;
+            pending.remainingSec = 12;
+            room.state.timerEndsAt = pending.expiresAt;
+            room.state.timerRemainingSec = 12;
+            room.rtmAiDecisionAt =
+              winTeam && winTeam.isAI && room.state.settings.includeAiPlayers
+                ? Date.now() + 2000
+                : null;
+            pushLog(room, {
+              teamCode: pending.rtmTeam,
+              amountLakhs: pending.amountLakhs,
+              managerName: team.managerName,
+              type: 'RTM',
+              message: `RTM Step 2/3: ${pending.rtmTeam} raised RTM! ${pending.winningTeam} gets one final chance to hike ${pending.player.name}.`,
+            });
+            broadcastState(room);
+            break;
+          }
+
+          // Step 3/3: FINAL_MATCH
           completeSale(
             room,
             pending.player,
@@ -2451,6 +2679,86 @@ async function bootstrap() {
             pending.amountLakhs,
             useIt
           );
+          break;
+        }
+
+        case 'auction:rtm_hike': {
+          if (room.state.phase !== 'RTM_DECISION' || !room.state.pendingRtm) return;
+          const pending = room.state.pendingRtm;
+          if (pending.stage !== 'FINAL_HIKE') return;
+          const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          if (!team || team.teamCode !== pending.winningTeam) {
+            send(ws, { type: 'room:error', error: 'Only the highest bidder can submit the final hike.' });
+            return;
+          }
+          if (msg.skipHike) {
+            completeSale(room, pending.player, pending.rtmTeam, pending.amountLakhs, true);
+            break;
+          }
+          const hikeAmount = Math.round(Number(msg.amountLakhs) || 0);
+          if (hikeAmount <= pending.amountLakhs) {
+            send(ws, {
+              type: 'room:error',
+              error: `Hike must be higher than ${formatCompactCurrency(pending.amountLakhs)}.`,
+            });
+            return;
+          }
+          const check = canTeamBid(room, team, pending.player, hikeAmount, true);
+          if (!check.ok) {
+            send(ws, { type: 'room:error', error: check.reason || 'Hike exceeds purse limits.' });
+            return;
+          }
+          pending.amountLakhs = hikeAmount;
+          pending.hikeApplied = true;
+          const rtmTeam = room.state.teams.find((t) => t.teamCode === pending.rtmTeam);
+          if (!rtmTeam || !canTeamBid(room, rtmTeam, pending.player, hikeAmount, true).ok) {
+            pushLog(room, {
+              teamCode: pending.winningTeam,
+              amountLakhs: hikeAmount,
+              managerName: team.managerName,
+              type: 'RTM',
+              message: `${pending.winningTeam} hiked to ${formatCompactCurrency(hikeAmount)} — priced out ${pending.rtmTeam}'s RTM!`,
+            });
+            completeSale(room, pending.player, pending.winningTeam, hikeAmount, false);
+            break;
+          }
+          pending.stage = 'FINAL_MATCH';
+          pending.expiresAt = Date.now() + 10000;
+          pending.remainingSec = 10;
+          room.state.timerEndsAt = pending.expiresAt;
+          room.state.timerRemainingSec = 10;
+          room.rtmAiDecisionAt =
+            rtmTeam.isAI && room.state.settings.includeAiPlayers ? Date.now() + 1800 : null;
+          pushLog(room, {
+            teamCode: pending.winningTeam,
+            amountLakhs: hikeAmount,
+            managerName: team.managerName,
+            type: 'RTM',
+            message: `RTM Step 3/3: ${pending.winningTeam} raised final bid to ${formatCompactCurrency(hikeAmount)}! ${pending.rtmTeam} to match or walk away.`,
+          });
+          broadcastState(room);
+          break;
+        }
+
+        case 'auction:submit_nominations': {
+          if (room.state.phase !== 'ROUND_BREAK') return;
+          const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          if (!team) {
+            send(ws, { type: 'room:error', error: 'Claim a franchise to submit nominations.' });
+            return;
+          }
+          const ids = Array.isArray(msg.nominatedUnsoldIds)
+            ? Array.from(
+                new Set(
+                  msg.nominatedUnsoldIds.filter((id) => room.state.unsoldIds.includes(id))
+                )
+              ).slice(0, MAX_ACCELERATED_NOMINATIONS_PER_TEAM)
+            : [];
+          room.state.acceleratedNominations = {
+            ...(room.state.acceleratedNominations ?? {}),
+            [team.teamCode]: ids,
+          };
+          broadcastState(room);
           break;
         }
 
@@ -2488,14 +2796,18 @@ async function bootstrap() {
           if (!isHost) return;
           if (room.state.phase === 'ROUND_BREAK' && room.state.unsoldIds.length > 0) {
             room.state.acceleratedStarted = true;
-            room.state.roundNumber = 2;
-            const nominated =
-              Array.isArray(msg.nominatedUnsoldIds) && msg.nominatedUnsoldIds.length > 0
-                ? msg.nominatedUnsoldIds.filter((id) => room.state.unsoldIds.includes(id))
-                : [...room.state.unsoldIds];
-            const rest = room.state.unsoldIds.filter((id) => !nominated.includes(id));
-            room.state.queueIds = [...nominated, ...rest];
-            room.state.unsoldIds = [];
+            const nextPass = (room.state.acceleratedPass ?? 0) + 1;
+            room.state.acceleratedPass = nextPass;
+            room.state.roundNumber = nextPass + 1;
+            const sheetIds = Object.values(room.state.acceleratedNominations ?? {}).flat();
+            const hostIds = Array.isArray(msg.nominatedUnsoldIds) ? msg.nominatedUnsoldIds : [];
+            const combined = Array.from(
+              new Set([...hostIds, ...sheetIds].filter((id) => room.state.unsoldIds.includes(id)))
+            );
+            const finalQueue = combined.length > 0 ? combined : [...room.state.unsoldIds];
+            const unpicked = room.state.unsoldIds.filter((id) => !finalQueue.includes(id));
+            room.state.queueIds = finalQueue;
+            room.state.unsoldIds = unpicked;
             room.state.currentPlayerIndex = 0;
             room.state.totalPoolSize = room.state.queueIds.length;
             pushLog(room, {
@@ -2503,7 +2815,7 @@ async function bootstrap() {
               amountLakhs: 0,
               managerName: 'Auctioneer',
               type: 'SYSTEM',
-              message: `Accelerated Round live · ${room.state.queueIds.length} nominated players returning`,
+              message: `Accelerated Pass ${nextPass} live · ${room.state.queueIds.length} nominated player${room.state.queueIds.length === 1 ? '' : 's'} returning`,
             });
             startNextPlayer(room);
           }
@@ -2537,7 +2849,8 @@ async function bootstrap() {
             send(ws, { type: 'room:error', error: 'You already sealed your bid for this player.' });
             return;
           }
-          const amt = Math.round((Number(msg.amountLakhs) || 0) / 10) * 10;
+          const rawAmt = Number(msg.amountLakhs);
+          const amt = Number.isFinite(rawAmt) ? Math.max(0, Math.round(rawAmt)) : 0;
           if (amt < sb.player.basePriceLakhs) {
             send(ws, {
               type: 'room:error',
@@ -2763,6 +3076,63 @@ async function bootstrap() {
           broadcast(room, { type: 'room:soundboard', soundboard });
           break;
         }
+
+        case 'bluff:send': {
+          const validBluffs = new Set<BluffCalloutId>(BLUFF_CALLOUTS.map((b) => b.id));
+          if (!msg.bluffId || !validBluffs.has(msg.bluffId)) return;
+          if (room.state.phase !== 'LIVE' || !room.state.currentBidderTeam) return;
+          const sid = client.sessionId || 'anon';
+          const now = Date.now();
+          const prev = room.lastBluffAt.get(sid) ?? 0;
+          if (now - prev < 6000) {
+            const waitSec = Math.ceil((6000 - (now - prev)) / 1000);
+            send(ws, {
+              type: 'room:error',
+              error: `Callout cooling down (${waitSec}s left).`,
+            });
+            return;
+          }
+          const senderTeam = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          if (senderTeam && senderTeam.teamCode === room.state.currentBidderTeam) return;
+          room.lastBluffAt.set(sid, now);
+          const item = BLUFF_CALLOUTS.find((b) => b.id === msg.bluffId)!;
+          const bluffEvent: BluffEvent = {
+            id: randomUUID(),
+            bluffId: item.id,
+            text: item.label,
+            senderName: client.displayName,
+            teamCode: senderTeam ? senderTeam.teamCode : null,
+            targetTeamCode: room.state.currentBidderTeam,
+            createdAt: now,
+          };
+          broadcast(room, { type: 'room:bluff', bluffEvent });
+          break;
+        }
+
+        case 'sale_vote:send': {
+          const saleKey = typeof msg.saleKey === 'string' ? msg.saleKey.slice(0, 120) : '';
+          if (!saleKey || (msg.vote !== 'STEAL' && msg.vote !== 'OVERPAY')) return;
+          const sid = client.sessionId || 'anon';
+          let voteMap = room.saleVotes.get(saleKey);
+          if (!voteMap) {
+            voteMap = new Map<string, SaleVoteChoice>();
+            room.saleVotes.set(saleKey, voteMap);
+          }
+          voteMap.set(sid, msg.vote);
+          let stealCount = 0;
+          let overpayCount = 0;
+          for (const choice of voteMap.values()) {
+            if (choice === 'STEAL') stealCount += 1;
+            else overpayCount += 1;
+          }
+          const saleVoteSummary: SaleVoteSummary = {
+            saleKey,
+            stealCount,
+            overpayCount,
+          };
+          broadcast(room, { type: 'room:sale_vote', saleVoteSummary });
+          break;
+        }
       }
     });
 
@@ -2802,11 +3172,43 @@ async function bootstrap() {
         next(err);
       }
     });
+    app.use(
+      [
+        '/src/assets',
+        '/assets/aistudio',
+        '/pwa-192x192.png',
+        '/pwa-512x512.png',
+        '/pwa-maskable-512x512.png',
+        '/apple-touch-icon.png',
+        '/icon.svg',
+        '/icon-maskable.svg',
+        '/favicon.ico',
+      ],
+      (req, res, next) => {
+        if (req.method === 'GET' || req.method === 'HEAD') {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+        next();
+      }
+    );
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.use(
+      express.static(distPath, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

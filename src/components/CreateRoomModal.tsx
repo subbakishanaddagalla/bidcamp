@@ -89,8 +89,8 @@ const FORMAT_DETAILS: {
     count: `${IPL_PLAYERS.length}`,
     unit: 'players',
     purse: '₹120 Cr',
-    duration: '~50 min',
-    tagline: 'Full 7-set rebuild with retentions, RTM & trades',
+    duration: '~75 min',
+    tagline: 'Full IPL 574-player rebuild with retentions, RTM & trades',
     flagship: true,
   },
   {
@@ -105,11 +105,11 @@ const FORMAT_DETAILS: {
   {
     id: 'MINI',
     title: 'Mini Auction',
-    count: '120',
+    count: '359',
     unit: 'players',
     purse: '₹55 Cr',
-    duration: '~22 min',
-    tagline: 'Tight purse, clever value steals',
+    duration: '~45 min',
+    tagline: 'Real IPL 359-player shortlist with ₹18 Cr overseas cap',
   },
   {
     id: 'LEGENDS',
@@ -377,7 +377,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         displayName: displayName.trim() || 'Skipper',
         autoStart,
         enableRetentions: isIplFormat ? enableRetentions : false,
-        enableRtm: isIplFormat ? enableRtm : false,
+        enableRtm: isIplFormat && format !== 'MINI' ? enableRtm : false,
         includeAiPlayers: isPublic ? true : includeAiPlayers,
         enforceMin18Rule,
         customPlayers,
@@ -397,7 +397,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-md"
+      className="bc-modal-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-room-title"
@@ -905,21 +905,31 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   <SwitchRow
                     title="Right to Match (RTM) cards"
                     description={
-                      isIplFormat
-                        ? 'Previous franchise gets the final call to match the winning bid.'
-                        : 'Available in IPL formats only.'
+                      !isIplFormat
+                        ? 'Available in IPL Mega & Express formats only.'
+                        : format === 'MINI'
+                          ? 'Real IPL rule: RTM cards are disabled in Mini Auctions (₹18 Cr overseas fee cap applies).'
+                          : 'Previous franchise raises RTM, winning bidder gets ONE final hike, then RTM decides.'
                     }
-                    checked={isIplFormat && enableRtm}
-                    disabled={!isIplFormat}
+                    checked={isIplFormat && format !== 'MINI' && enableRtm}
+                    disabled={!isIplFormat || format === 'MINI'}
                     accentHex={accentFill}
-                    stateLabel={isIplFormat ? (enableRtm ? 'On' : 'Off') : 'IPL only'}
+                    stateLabel={
+                      !isIplFormat
+                        ? 'IPL only'
+                        : format === 'MINI'
+                          ? 'Mega only'
+                          : enableRtm
+                            ? 'On (New Rule)'
+                            : 'Off'
+                    }
                     onToggle={() => setEnableRtm((v) => !v)}
                   />
                   <SwitchRow
                     title="Pre-auction retentions"
                     description={
                       isIplFormat
-                        ? 'Open the Retention & RTM Room (up to 4 picks; unused slots become RTM cards).'
+                        ? 'Open the Retention & RTM Room (up to 6 total: max 5 capped, max 2 uncapped).'
                         : 'Available in IPL formats only.'
                     }
                     checked={isIplFormat && enableRetentions}
@@ -938,7 +948,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   />
                   <SwitchRow
                     title="Start immediately"
-                    description="Skip the lobby waiting room and drop lot 1 as soon as you enter."
+                    description={
+                      isIplFormat && enableRetentions
+                        ? 'Skip the lobby and jump straight into the Retention & RTM Room.'
+                        : 'Skip the lobby waiting room and drop lot 1 as soon as you enter.'
+                    }
                     checked={autoStart}
                     accentHex={accentFill}
                     stateLabel={autoStart ? 'Instant' : 'Lobby first'}

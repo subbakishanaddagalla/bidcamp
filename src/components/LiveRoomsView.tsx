@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { RefreshCw, ArrowRight, Users, Plus, Search, X } from 'lucide-react';
 import type { AuctionFormat, PublicRoomSummary } from '../shared/types.ts';
 import { SET_LABELS } from '../shared/types.ts';
+import { RoomCodeInput } from './RoomCodeInput.tsx';
 
 interface LiveRoomsViewProps {
   rooms: PublicRoomSummary[];
@@ -32,21 +33,8 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
   onJoinRoom,
   onOpenCreate,
 }) => {
-  const [codeInput, setCodeInput] = useState('');
-  const [codeError, setCodeError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [formatFilter, setFormatFilter] = useState<'ALL' | AuctionFormat>('ALL');
-
-  const handleDirectJoin = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = codeInput.trim().toUpperCase();
-    if (cleaned.length < 4) {
-      setCodeError('Enter a valid room code.');
-      return;
-    }
-    setCodeError(null);
-    onJoinRoom(cleaned);
-  };
 
   const q = searchQuery.trim().toLowerCase();
   const filteredRooms = rooms.filter((r) => {
@@ -58,7 +46,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
   });
 
   return (
-    <main className="mx-auto max-w-[1320px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8 md:pb-20">
+    <main className="bc-view-enter mx-auto max-w-[1320px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8 md:pb-20">
       {/* Header */}
       <div className="flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -70,51 +58,34 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-start gap-2.5">
-          <form onSubmit={handleDirectJoin} className="flex flex-1 flex-col sm:flex-initial">
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={8}
-                value={codeInput}
-                onChange={(e) => {
-                  setCodeInput(e.target.value.toUpperCase());
-                  if (codeError) setCodeError(null);
-                }}
-                placeholder="Room code"
-                aria-label="Private room code"
-                className="font-mono min-h-[44px] w-full sm:w-40 rounded-lg border border-input-line bg-surface px-3.5 text-sm uppercase tracking-widest text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="cursor-pointer min-h-[44px] whitespace-nowrap rounded-lg bg-subtle px-4 text-sm font-semibold text-ink transition-colors hover:bg-subtle-hover active:scale-[0.98]"
-              >
-                Join
-              </button>
-            </div>
-            {codeError && (
-              <span className="mt-1 text-xs font-medium text-crimson-strong">{codeError}</span>
-            )}
-          </form>
+        <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:w-auto sm:flex-wrap sm:items-center">
+          <RoomCodeInput
+            onJoin={onJoinRoom}
+            compact
+            label=""
+            className="w-full sm:w-[280px]"
+          />
 
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="cursor-pointer min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-alt active:scale-[0.98] disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2.5">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="cursor-pointer min-h-[44px] inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-alt active:scale-[0.98] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenCreate}
-            className="cursor-pointer min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-accent px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.98]"
-          >
-            <Plus className="h-4 w-4" />
-            Host Room
-          </button>
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              className="bc-cta-shimmer cursor-pointer min-h-[44px] inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-accent px-5 text-sm font-bold text-accent-ink hover:bg-accent-hover active:scale-[0.98]"
+            >
+              <Plus className="h-4 w-4" />
+              Host Room
+            </button>
+          </div>
         </div>
       </div>
 
@@ -164,7 +135,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by room name or code"
             aria-label="Filter rooms"
-            className="min-h-[38px] w-full rounded-lg border border-line bg-surface pl-9 pr-8 text-sm text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none"
+            className="min-h-[42px] sm:min-h-[38px] w-full rounded-xl border border-line bg-surface pl-9 pr-8 text-base sm:text-sm text-ink placeholder-placeholder transition-colors focus:border-accent focus:outline-none"
           />
           {searchQuery && (
             <button
@@ -217,22 +188,29 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
         </div>
       ) : (
         <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredRooms.map((room) => {
+          {filteredRooms.map((room, idx) => {
             const phaseInfo = PHASE_LABEL[room.phase] || PHASE_LABEL.LOBBY;
             const progressPct =
               room.totalPoolSize > 0
                 ? Math.round((room.soldCount / room.totalPoolSize) * 100)
                 : 0;
             const occupancyPct = Math.round((room.humanCount / room.teamCount) * 100);
+            const isLivePhase = room.phase === 'LIVE' || room.phase === 'RTM_DECISION' || room.phase === 'SEALED_BID';
 
             return (
               <div
                 key={room.roomId}
-                className="flex flex-col justify-between rounded-2xl border border-line bg-surface p-6 transition-colors hover:border-input-line"
+                data-cursor-glow
+                data-cursor-tilt
+                data-tilt-max="2"
+                className="bc-rise bc-card-lift flex flex-col justify-between rounded-2xl border border-line bg-surface p-6 hover:border-input-line"
+                style={{ '--bc-delay': `${Math.min(idx * 55, 360)}ms` } as React.CSSProperties}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                    <span className={phaseInfo.color}>{phaseInfo.label}</span>
+                    <span className={`${phaseInfo.color} ${isLivePhase ? 'bc-live-pulse' : ''}`}>
+                      {phaseInfo.label}
+                    </span>
                     <span className="font-mono tracking-wider text-muted">
                       {room.roomId}
                     </span>
@@ -255,7 +233,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                       </div>
                       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
                         <div
-                          className="h-full rounded-full bg-ink-soft"
+                          className="bc-bar-grow h-full rounded-full bg-ink-soft"
                           style={{ width: `${occupancyPct}%` }}
                         />
                       </div>
@@ -270,7 +248,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                       </div>
                       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
                         <div
-                          className="h-full rounded-full bg-accent"
+                          className="bc-bar-grow h-full rounded-full bg-accent"
                           style={{ width: `${progressPct}%` }}
                         />
                       </div>
@@ -281,10 +259,10 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onJoinRoom(room.roomId)}
-                  className="cursor-pointer mt-6 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.98]"
+                  className="bc-cta-shimmer group cursor-pointer mt-6 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-accent-ink hover:bg-accent-hover active:scale-[0.98]"
                 >
                   <span>Enter Room</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </button>
               </div>
             );

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   applyThemeToDocument,
   DEFAULT_THEME_PREFS,
@@ -12,6 +12,7 @@ import {
 } from './themeConfig.ts';
 import { DEFAULT_TEAM_ORDER } from '../data/teams.ts';
 import type { TeamCode } from '../shared/types.ts';
+import { CursorEffects } from '../components/CursorEffects.tsx';
 
 interface ThemeContextValue {
   prefs: ThemePreferences;
@@ -35,7 +36,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [prefs, setPrefs] = useState<ThemePreferences>(() => loadThemePreferences());
   const [studioOpen, setStudioOpen] = useState(false);
   const [morphKey, setMorphKey] = useState(0);
-  const spotRef = useRef<HTMLDivElement | null>(null);
 
   // Apply CSS custom properties + persist whenever preferences change
   useEffect(() => {
@@ -46,40 +46,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore storage quota errors
     }
   }, [prefs]);
-
-  // Smooth compositor-only pointer floodlight tracking (no React re-renders)
-  useEffect(() => {
-    if (!prefs.spotlight) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-
-    let raf = 0;
-    let nextX = window.innerWidth * 0.5;
-    let nextY = window.innerHeight * 0.28;
-
-    const commit = () => {
-      raf = 0;
-      if (spotRef.current) {
-        spotRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) translate(-50%, -50%)`;
-      }
-    };
-
-    const handleMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      nextX = e.clientX;
-      nextY = e.clientY;
-      if (!raf) raf = window.requestAnimationFrame(commit);
-    };
-
-    commit();
-    window.addEventListener('pointermove', handleMove, { passive: true });
-    return () => {
-      window.removeEventListener('pointermove', handleMove);
-      if (raf) window.cancelAnimationFrame(raf);
-    };
-  }, [prefs.spotlight]);
 
   const pulseMorph = useCallback(() => {
     setMorphKey((k) => k + 1);
@@ -166,18 +132,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <ThemeContext.Provider value={value}>
-      {/* Interactive radial stadium floodlight overlay (compositor-only, click-through) */}
-      {prefs.spotlight && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-        >
-          <div
-            ref={spotRef}
-            className="bc-cursor-spotlight absolute left-0 top-0 h-[560px] w-[560px] rounded-full will-change-transform"
-          />
-        </div>
-      )}
+      {/* Interactive cursor motion system: floodlight, comet ribbon, reticle, ripples & sparks */}
+      <CursorEffects enabled={prefs.spotlight} />
 
       {/* Subtle one-shot radial pulse when switching themes */}
       {morphKey > 0 && (

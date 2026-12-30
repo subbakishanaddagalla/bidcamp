@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Lock, Shield, Play, Check, Search } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Shield, Play, Check, Search, X } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import { FRANCHISE_RETENTIONS, IPL_PLAYERS, PLAYER_MAP } from '../data/players.ts';
 import {
+  MAX_CAPPED_RETENTIONS,
   MAX_RETENTION_PICKS,
+  MAX_UNCAPPED_RETENTIONS,
   ROLE_LABELS,
   formatLakhsToCrores,
   getRetentionSlabLakhs,
@@ -24,6 +26,8 @@ interface RetentionRoomViewProps {
   onLeaveRoom: () => void;
 }
 
+type PoolFilter = 'alumni' | 'uncapped' | 'all';
+
 export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
   room,
   userTeam,
@@ -36,18 +40,40 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
     userTeam?.teamCode ?? room.teams[0]?.teamCode ?? 'CSK'
   );
   const [search, setSearch] = useState('');
+  const [poolFilter, setPoolFilter] = useState<PoolFilter>('alumni');
+  const didSyncUserTeamRef = useRef(Boolean(userTeam?.teamCode));
+
+  // If the user's claimed franchise arrives after initial mount, jump straight to it
+  useEffect(() => {
+    if (userTeam?.teamCode && !didSyncUserTeamRef.current) {
+      didSyncUserTeamRef.current = true;
+      setSelectedTeamCode(userTeam.teamCode);
+      return;
+    }
+    if (
+      room.teams.length > 0 &&
+      !room.teams.some((t) => t.teamCode === selectedTeamCode)
+    ) {
+      setSelectedTeamCode(userTeam?.teamCode ?? room.teams[0].teamCode);
+    }
+  }, [userTeam?.teamCode, room.teams, selectedTeamCode]);
 
   const selectedTeam =
     room.teams.find((t) => t.teamCode === selectedTeamCode) ?? room.teams[0];
-  const choicesMap = room.retentionChoices ?? {};
+  const choicesMap = useMemo(() => room.retentionChoices ?? {}, [room.retentionChoices]);
   const canEditSelected =
     Boolean(selectedTeam) &&
     ((userTeam && userTeam.teamCode === selectedTeam.teamCode) ||
       (isHost && selectedTeam.isAI));
 
-  const pickedIds = choicesMap[selectedTeam.teamCode] ?? [];
+  const pickedIds = useMemo(
+    () => (selectedTeam ? choicesMap[selectedTeam.teamCode] ?? [] : []),
+    [choicesMap, selectedTeam]
+  );
+
   const otherPickedMap = useMemo(() => {
     const map = new Map<string, TeamCode>();
+    if (!selectedTeam) return map;
     for (const t of room.teams) {
       if (t.teamCode === selectedTeam.teamCode) continue;
       for (const id of choicesMap[t.teamCode] ?? []) {
@@ -55,39 +81,64 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
       }
     }
     return map;
-  }, [room.teams, choicesMap, selectedTeam.teamCode]);
+  }, [room.teams, choicesMap, selectedTeam]);
 
-  const totalDeduction = pickedIds.reduce((sum, id, idx) => {
-    const p = PLAYER_MAP[id];
-    return sum + (p ? getRetentionSlabLakhs(idx, p.capped) : 0);
-  }, 0);
+  const computeRetentionCosts = (ids: string[]) => {
+    let cappedIdx = 0;
+    let total = 0;
+    const perSlot: number[] = [];
+    for (const id of ids) {
+      const p = PLAYER_MAP[id];
+      if (!p) {
+        perSlot.push(0);
+        continue;
+      }
+      const c = getRetentionSlabLakhs(cappedIdx, p.capped);
+      total += c;
+      perSlot.push(c);
+      if (p.capped) cappedIdx++;
+    }
+    return { total, cappedCount: cappedIdx, uncappedCount: ids.length - cappedIdx, perSlot };
+  };
+
+  const pickedStats = computeRetentionCosts(pickedIds);
+  const totalDeduction = pickedStats.total;
   const remainingPurse = Math.max(0, room.settings.initialPurseLakhs - totalDeduction);
   const rtmCount = getRtmCardsForRetentions(
     pickedIds.length,
     room.settings.enableRtm,
     room.settings.format
   );
+  const maxRtmCap = room.settings.format === 'EXPRESS' ? 3 : MAX_RETENTION_PICKS;
+  const canLockRoom = isHost || room.teams.filter((t) => !t.isAI).length <= 1;
 
   const candidates = useMemo(() => {
+    if (!selectedTeam) return [];
     const presetIds = new Set(
       (FRANCHISE_RETENTIONS[selectedTeam.teamCode] ?? []).map((r) => r.playerId)
     );
     const q = search.trim().toLowerCase();
     const list = IPL_PLAYERS.filter((p) => {
       if (p.pool === 'WPL' || p.pool === 'LEGENDS') return false;
-      const belongs =
-        pickedIds.includes(p.id) ||
-        presetIds.has(p.id) ||
-        p.franchises.includes(selectedTeam.teamCode);
-      if (!q && !belongs) return false;
       if (q) {
         return (
           p.name.toLowerCase().includes(q) ||
           p.country.toLowerCase().includes(q) ||
-          p.role.toLowerCase().includes(q)
+          p.role.toLowerCase().includes(q) ||
+          p.franchises.some((f) => f.toLowerCase().includes(q))
         );
       }
-      return true;
+      if (poolFilter === 'uncapped') {
+        return pickedIds.includes(p.id) || !p.capped;
+      }
+      if (poolFilter === 'all') {
+        return true;
+      }
+      return (
+        pickedIds.includes(p.id) ||
+        presetIds.has(p.id) ||
+        p.franchises.includes(selectedTeam.teamCode)
+      );
     });
 
     list.sort((a, b) => {
@@ -100,16 +151,20 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
       return b.rating - a.rating;
     });
 
-    return list.slice(0, 32);
-  }, [selectedTeam.teamCode, pickedIds, search]);
+    return q ? list.slice(0, 80) : list.slice(0, 60);
+  }, [selectedTeam, pickedIds, search, poolFilter]);
 
   const totalRetainedLeague = room.teams.reduce(
     (s, t) => s + (choicesMap[t.teamCode]?.length ?? 0),
     0
   );
 
+  if (!selectedTeam) {
+    return null;
+  }
+
   return (
-    <main className="mx-auto max-w-[1320px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8">
+    <main className="bc-view-enter mx-auto max-w-[1320px] px-3.5 pb-32 pt-4 sm:px-8 sm:pt-8 md:pb-24">
       <div className="flex flex-col gap-4 border-b border-line pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-gold">
@@ -119,7 +174,10 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
             Retention &amp; RTM Room
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-muted">
-            Retain up to {MAX_RETENTION_PICKS} players per franchise using IPL slab deductions (₹18 Cr · ₹14 Cr · ₹11 Cr · ₹18 Cr, uncapped ₹4 Cr). Every unused slot converts into an RTM card before Lot 1 begins.
+            Retain up to {MAX_RETENTION_PICKS} players per franchise (max {MAX_CAPPED_RETENTIONS} capped at ₹18/14/11/18/14 Cr · max {MAX_UNCAPPED_RETENTIONS} uncapped at ₹4 Cr).
+            {room.settings.enableRtm
+              ? ` Unused slots convert into RTM cards (up to ${maxRtmCap} in ${room.settings.format}).`
+              : ' RTM cards are disabled for this room.'}
           </p>
         </div>
 
@@ -131,11 +189,11 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
           >
             Leave
           </button>
-          {(isHost || room.teams.filter((t) => !t.isAI).length <= 1) ? (
+          {canLockRoom ? (
             <button
               type="button"
               onClick={onLockRetentions}
-              className="cursor-pointer inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-ink hover:bg-accent-hover active:scale-[0.98]"
+              className="bc-cta-shimmer cursor-pointer inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-ink hover:bg-accent-hover active:scale-[0.98]"
             >
               <Play className="h-4 w-4" />
               <span>Lock Retentions &amp; Start ({totalRetainedLeague} kept)</span>
@@ -148,22 +206,20 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
         </div>
       </div>
 
-      {/* Franchise selector rail */}
-      <div className="no-scrollbar mt-5 flex gap-2 overflow-x-auto pb-2">
+      {/* Franchise selector rail — horizontal scroll on mobile, full grid on desktop so all 10 teams are visible */}
+      <div className="no-scrollbar mt-5 flex gap-2 overflow-x-auto pb-2 md:grid md:grid-cols-5 md:overflow-visible md:pb-0">
         {room.teams.map((t) => {
           const active = t.teamCode === selectedTeam.teamCode;
           const picks = choicesMap[t.teamCode] ?? [];
-          const ded = picks.reduce((sum, id, idx) => {
-            const p = PLAYER_MAP[id];
-            return sum + (p ? getRetentionSlabLakhs(idx, p.capped) : 0);
-          }, 0);
+          const ded = computeRetentionCosts(picks).total;
           const isMine = userTeam?.teamCode === t.teamCode;
           return (
             <button
               key={t.teamCode}
               type="button"
+              data-cursor-glow
               onClick={() => setSelectedTeamCode(t.teamCode)}
-              className={`cursor-pointer shrink-0 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+              className={`bc-card-lift cursor-pointer shrink-0 rounded-xl border px-3.5 py-2.5 text-left ${
                 active
                   ? 'border-accent bg-accent-soft'
                   : 'border-line bg-surface hover:border-input-line'
@@ -238,7 +294,9 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
             {Array.from({ length: MAX_RETENTION_PICKS }).map((_, idx) => {
               const id = pickedIds[idx];
               const p = id ? PLAYER_MAP[id] : null;
-              const slabCost = p ? getRetentionSlabLakhs(idx, p.capped) : getRetentionSlabLakhs(idx, true);
+              const slabCost = p
+                ? pickedStats.perSlot[idx]
+                : getRetentionSlabLakhs(pickedStats.cappedCount, true);
               return (
                 <div
                   key={idx}
@@ -260,7 +318,9 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
                       </>
                     ) : (
                       <div className="text-xs text-muted">
-                        Open slot · Converts to RTM card if unused
+                        {room.settings.enableRtm
+                          ? 'Open slot · Converts to RTM card if unused'
+                          : 'Open slot · Unused retention slot'}
                       </div>
                     )}
                   </div>
@@ -272,7 +332,7 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleRetentionPick(selectedTeam.teamCode, p.id)}
-                        className="cursor-pointer rounded-lg border border-crimson/40 bg-crimson-soft px-2 py-1 text-[11px] font-semibold text-crimson-strong hover:bg-crimson/25"
+                        className="cursor-pointer min-h-[36px] rounded-lg border border-crimson/40 bg-crimson-soft px-3 py-1 text-xs font-semibold text-crimson-strong hover:bg-crimson/25 active:scale-95"
                       >
                         Drop
                       </button>
@@ -292,7 +352,13 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
                 Retention Pool
               </h2>
               <p className="text-xs text-muted">
-                Showing {selectedTeam.teamCode} alumni &amp; presets. Search to include any IPL player.
+                {search.trim()
+                  ? `Showing ${candidates.length} match${candidates.length === 1 ? '' : 'es'} across IPL.`
+                  : poolFilter === 'alumni'
+                    ? `Showing ${selectedTeam.teamCode} alumni & presets.`
+                    : poolFilter === 'uncapped'
+                      ? 'Showing uncapped ₹4 Cr retention picks.'
+                      : 'Showing top-rated IPL players across all franchises.'}
               </p>
             </div>
             <div className="relative w-full sm:w-56">
@@ -301,65 +367,159 @@ export const RetentionRoomView: React.FC<RetentionRoomViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search player..."
-                className="min-h-[38px] w-full rounded-lg border border-input-line bg-canvas pl-9 pr-3 text-xs text-ink placeholder-placeholder focus:border-accent focus:outline-none"
+                placeholder="Search player or team..."
+                className="min-h-[42px] sm:min-h-[38px] w-full rounded-xl border border-input-line bg-canvas pl-9 pr-8 text-base sm:text-xs text-ink placeholder-placeholder focus:border-accent focus:outline-none"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="cursor-pointer absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="mt-4 grid max-h-[460px] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
-            {candidates.map((p) => {
-              const isPicked = pickedIds.includes(p.id);
-              const takenBy = otherPickedMap.get(p.id);
-              const nextSlab = getRetentionSlabLakhs(pickedIds.length, p.capped);
-              const disabled =
-                !canEditSelected ||
-                Boolean(takenBy) ||
-                (!isPicked && (pickedIds.length >= MAX_RETENTION_PICKS || remainingPurse < nextSlab));
-
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'alumni', label: `${selectedTeam.teamCode} Alumni` },
+                { id: 'uncapped', label: 'Uncapped (₹4 Cr)' },
+                { id: 'all', label: 'All IPL' },
+              ] as const
+            ).map((tab) => {
+              const active = !search.trim() && poolFilter === tab.id;
               return (
                 <button
-                  key={p.id}
+                  key={tab.id}
                   type="button"
-                  disabled={disabled}
-                  onClick={() => onToggleRetentionPick(selectedTeam.teamCode, p.id)}
-                  className={`cursor-pointer flex items-center justify-between gap-2.5 rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                    isPicked
-                      ? 'border-accent bg-accent-soft'
-                      : 'border-subtle bg-canvas hover:border-input-line'
+                  onClick={() => {
+                    setPoolFilter(tab.id);
+                    if (search) setSearch('');
+                  }}
+                  className={`cursor-pointer min-h-[38px] rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-accent bg-accent-soft text-accent-text'
+                      : 'border-line bg-canvas text-muted hover:text-ink'
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <PlayerAvatar playerId={p.id} name={p.name} size="sm" />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-bold text-ink">{p.name}</div>
-                      <div className="text-[11px] text-muted">
-                        {ROLE_LABELS[p.role]} · {p.capped ? 'Capped' : 'Uncapped'} · {p.rating}
-                      </div>
-                      {takenBy && (
-                        <div className="text-[10px] font-semibold text-crimson-strong">
-                          Retained by {takenBy}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    {isPicked ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-bold text-accent-ink">
-                        <Check className="h-3 w-3" /> Kept
-                      </span>
-                    ) : (
-                      <span className="font-mono text-[11px] font-semibold tabular-nums text-gold">
-                        {formatLakhsToCrores(nextSlab)}
-                      </span>
-                    )}
-                  </div>
+                  {tab.label}
                 </button>
               );
             })}
           </div>
+
+          {candidates.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-dashed border-line bg-canvas/50 px-4 py-10 text-center">
+              <p className="text-sm font-semibold text-ink">No matching players found</p>
+              <p className="mt-1 text-xs text-muted">
+                Try another name, role, country, or clear your search filter.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setPoolFilter('alumni');
+                }}
+                className="cursor-pointer mt-3 rounded-lg border border-input-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-subtle"
+              >
+                Reset Filter
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:max-h-[480px] lg:overflow-y-auto lg:pr-1">
+              {candidates.map((p) => {
+                const isPicked = pickedIds.includes(p.id);
+                const takenBy = otherPickedMap.get(p.id);
+                const nextSlab = getRetentionSlabLakhs(pickedStats.cappedCount, p.capped);
+                const slotsFull = !isPicked && pickedIds.length >= MAX_RETENTION_PICKS;
+                const roleLimitHit =
+                  !isPicked &&
+                  !slotsFull &&
+                  ((p.capped && pickedStats.cappedCount >= MAX_CAPPED_RETENTIONS) ||
+                    (!p.capped && pickedStats.uncappedCount >= MAX_UNCAPPED_RETENTIONS));
+                const lowPurse =
+                  !isPicked && !slotsFull && !roleLimitHit && remainingPurse < nextSlab;
+                const disabled =
+                  !canEditSelected ||
+                  Boolean(takenBy) ||
+                  slotsFull ||
+                  roleLimitHit ||
+                  lowPurse;
+
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onToggleRetentionPick(selectedTeam.teamCode, p.id)}
+                    className={`cursor-pointer flex items-center justify-between gap-2.5 rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                      isPicked
+                        ? 'border-accent bg-accent-soft'
+                        : 'border-subtle bg-canvas hover:border-input-line'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PlayerAvatar playerId={p.id} name={p.name} size="sm" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-ink">{p.name}</div>
+                        <div className="text-[11px] text-muted">
+                          {ROLE_LABELS[p.role]} · {p.capped ? 'Capped' : 'Uncapped'} · {p.rating}
+                        </div>
+                        {takenBy && (
+                          <div className="text-[10px] font-semibold text-crimson-strong">
+                            Retained by {takenBy}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      {isPicked ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-bold text-accent-ink">
+                          <Check className="h-3 w-3" /> Kept
+                        </span>
+                      ) : slotsFull ? (
+                        <span className="font-mono text-[10px] font-semibold text-muted">
+                          Max {MAX_RETENTION_PICKS}
+                        </span>
+                      ) : roleLimitHit ? (
+                        <span className="font-mono text-[10px] font-semibold text-amber-400">
+                          {p.capped ? `Max ${MAX_CAPPED_RETENTIONS} Cap` : `Max ${MAX_UNCAPPED_RETENTIONS} UC`}
+                        </span>
+                      ) : lowPurse ? (
+                        <span className="font-mono text-[10px] font-semibold text-crimson-strong">
+                          Low purse
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[11px] font-semibold tabular-nums text-gold">
+                          {formatLakhsToCrores(nextSlab)}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
+
+      {/* Sticky Thumb-Zone Lock CTA on Mobile */}
+      {canLockRoom && (
+        <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 px-3.5 py-2.5 backdrop-blur-xl md:hidden">
+          <button
+            type="button"
+            onClick={onLockRetentions}
+            className="bc-cta-shimmer cursor-pointer flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-bold text-accent-ink active:scale-[0.98]"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            <span>Lock &amp; Start Auction ({totalRetainedLeague} kept)</span>
+          </button>
+        </div>
+      )}
     </main>
   );
 };

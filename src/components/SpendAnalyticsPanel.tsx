@@ -24,6 +24,11 @@ const SET_COLORS: Record<AuctionSetId, string> = {
   FAST_BOWLERS: '#fb7185',
   SPINNERS: '#2dd4bf',
   UNCAPPED: '#94a3b8',
+  UNCAPPED_BAT: '#7dd3fc',
+  UNCAPPED_WK: '#c4b5fd',
+  UNCAPPED_AR: '#6ee7b7',
+  UNCAPPED_FAST: '#fda4af',
+  UNCAPPED_SPIN: '#5eead4',
   ACCELERATED: '#fb923c',
 };
 
@@ -34,6 +39,11 @@ const SET_ORDER: AuctionSetId[] = [
   'WICKETKEEPERS',
   'FAST_BOWLERS',
   'SPINNERS',
+  'UNCAPPED_BAT',
+  'UNCAPPED_WK',
+  'UNCAPPED_AR',
+  'UNCAPPED_FAST',
+  'UNCAPPED_SPIN',
   'UNCAPPED',
   'ACCELERATED',
 ];

@@ -241,7 +241,8 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
                           type="number"
                           min={0.2}
                           max={40}
-                          step={0.5}
+                          step="any"
+                          inputMode="decimal"
                           value={maxCrValue}
                           placeholder="Cr"
                           onChange={(e) => {

@@ -104,11 +104,740 @@
 .bc-cursor-spotlight {
   background: radial-gradient(
     circle,
-    rgba(var(--bc-spot-rgb), var(--bc-spot-alpha)) 0%,
-    rgba(var(--bc-spot-rgb), 0.02) 40%,
+    rgba(var(--bc-spot-rgb), 0.1) 0%,
+    rgba(var(--bc-spot-rgb), 0.035) 36%,
     transparent 70%
   );
-  transition: background 220ms ease;
+  transition: background 260ms ease;
+}
+
+/* Card / panel interactive radial sheen following pointer */
+[data-cursor-glow] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-cursor-glow]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: var(--bc-glow-o, 0);
+  transition: opacity 260ms ease;
+  background: radial-gradient(
+    380px circle at var(--bc-cx, 50%) var(--bc-cy, 50%),
+    rgba(var(--bc-spot-rgb), 0.13) 0%,
+    rgba(var(--bc-spot-rgb), 0.035) 40%,
+    transparent 72%
+  );
+  z-index: 2;
+}
+
+/* Subtle 3D tilt response on featured surfaces */
+[data-cursor-tilt] {
+  transform: perspective(950px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg));
+  transition:
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease,
+    box-shadow 240ms ease;
+  will-change: transform;
+}
+
+/* --- Attractive UI Motion System (compositor-only, smooth cubic-bezier) --- */
+
+@keyframes bc-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.075) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+.bc-ken-burns {
+  animation: bc-ken-burns 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes bc-hero-sweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.bc-hero-sweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--bc-spot-rgb), 0.12) 48%,
+    rgba(255, 255, 255, 0.08) 54%,
+    transparent 100%
+  );
+  animation: bc-hero-sweep 11s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bc-ambient-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.08);
+    opacity: 0.6;
+  }
+}
+
+.bc-ambient-orb {
+  animation: bc-ambient-float 10s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bc-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.bc-rise {
+  opacity: 0;
+  animation: bc-rise 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--bc-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+@keyframes bc-view-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.bc-view-enter {
+  animation: bc-view-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bc-swap-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bc-swap-in {
+  animation: bc-swap-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Progressive scroll-triggered section/card reveal */
+.bc-reveal {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.16, 1, 0.3, 1) var(--bc-delay, 0ms),
+    transform 540ms cubic-bezier(0.16, 1, 0.3, 1) var(--bc-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.bc-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Smooth tactile lift + accent edge glow for cards */
+.bc-card-lift {
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bc-card-lift:hover {
+  transform: translate3d(0, -3px, 0);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(var(--bc-spot-rgb), 0.22);
+}
+
+/* Sleek light-sweep shimmer across primary CTA buttons */
+.bc-cta-shimmer {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms ease,
+    box-shadow 220ms ease;
+}
+
+.bc-cta-shimmer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-150%, 0, 0) skewX(-18deg);
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.bc-cta-shimmer:hover::before {
+  transform: translate3d(320%, 0, 0) skewX(-18deg);
+}
+
+.bc-cta-shimmer:hover {
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 8px 24px rgba(var(--bc-spot-rgb), 0.28);
+}
+
+@keyframes bc-cta-glint {
+  0%,
+  72% {
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
+  }
+}
+
+.bc-cta-glint::before {
+  animation: bc-cta-glint 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Smooth horizontal progress bar fill */
+@keyframes bc-bar-grow {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.bc-bar-grow {
+  transform-origin: left center;
+  animation: bc-bar-grow 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Soft active accent pulse for live room status text */
+@keyframes bc-live-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
+.bc-live-pulse {
+  animation: bc-live-glow 2.2s ease-in-out infinite;
+}
+
+/* Smooth modal backdrop fade */
+@keyframes bc-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.bc-modal-backdrop {
+  animation: bc-backdrop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Toast notification spring slide-in */
+@keyframes bc-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bc-toast-in {
+  animation: bc-toast-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Live gavel clock urgency pulse (<= 3s) */
+@keyframes bc-urgent-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.85;
+  }
+}
+
+.bc-urgent-pulse {
+  display: inline-block;
+  animation: bc-urgent-pulse 650ms ease-in-out infinite;
+}
+
+.bc-urgent-bar {
+  box-shadow:
+    0 0 0 1px rgba(255, 71, 108, 0.45),
+    0 0 28px rgba(255, 71, 108, 0.18);
+  transition: box-shadow 220ms ease;
+}
+
+/* Active bottom nav icon spring pop */
+@keyframes bc-nav-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  60% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bc-nav-pop {
+  animation: bc-nav-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Scroll progress hairline under sticky navbar */
+.bc-scroll-rail {
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--bc-accent) 0%, var(--bc-stage-highlight) 100%);
+  box-shadow: 0 0 10px rgba(var(--bc-spot-rgb), 0.55);
+  will-change: transform;
+}
+
+/* Subtle cinema film grain for velvety stadium gradients (compositor-safe, click-through) */
+.bc-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 0);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, transparent 90%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, transparent 90%);
+}
+
+/* Clean typographic nav/filter underline slide */
+.bc-tab-underline {
+  position: relative;
+}
+
+.bc-tab-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--bc-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bc-tab-underline[data-active='true']::after,
+.bc-tab-underline:hover::after {
+  transform: scaleX(1);
+}
+
+/* Interactive Room Code Entry Effects */
+@keyframes bc-code-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(var(--bc-spot-rgb), 0.32),
+      0 0 20px rgba(var(--bc-spot-rgb), 0.12);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(var(--bc-spot-rgb), 0.62),
+      0 0 30px rgba(var(--bc-spot-rgb), 0.24);
+  }
+}
+
+.bc-code-shell {
+  position: relative;
+  border-radius: 16px;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms ease,
+    border-color 220ms ease,
+    background-color 220ms ease;
+  animation: bc-code-breathe 3.4s ease-in-out infinite;
+}
+
+.bc-code-shell:focus-within {
+  animation: none;
+  transform: translate3d(0, -1px, 0) scale(1.012);
+  box-shadow:
+    0 0 0 1.5px rgba(var(--bc-spot-rgb), 0.9),
+    0 0 34px rgba(var(--bc-spot-rgb), 0.28),
+    0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.bc-code-shell[data-ready='true'] {
+  animation: none;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 255, 157, 0.7),
+    0 0 28px rgba(0, 255, 157, 0.2);
+}
+
+.bc-code-shell[data-ready='true']:focus-within {
+  box-shadow:
+    0 0 0 1.5px rgba(0, 255, 157, 0.95),
+    0 0 36px rgba(0, 255, 157, 0.3),
+    0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.bc-code-shell[data-error='true'] {
+  animation: bc-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  box-shadow:
+    0 0 0 1.5px rgba(255, 71, 108, 0.85),
+    0 0 24px rgba(255, 71, 108, 0.25);
+}
+
+@keyframes bc-slot-pop {
+  0% {
+    transform: scaleY(0.5);
+    opacity: 0.4;
+  }
+  65% {
+    transform: scaleY(1.35);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.bc-slot-pop {
+  animation: bc-slot-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bc-shake {
+  10%,
+  90% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  20%,
+  80% {
+    transform: translate3d(3px, 0, 0);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  40%,
+  60% {
+    transform: translate3d(5px, 0, 0);
+  }
+}
+
+@media (hover: none) and (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .bc-cursor-spotlight,
+  .bc-hero-sweep {
+    display: none !important;
+  }
+
+  [data-cursor-glow]::after {
+    display: none !important;
+  }
+
+  [data-cursor-tilt] {
+    transform: none !important;
+  }
+
+  .bc-ken-burns,
+  .bc-ambient-orb,
+  .bc-cta-glint::before,
+  .bc-live-pulse,
+  .bc-urgent-pulse,
+  .bc-modal-backdrop,
+  .bc-toast-in,
+  .bc-nav-pop {
+    animation: none !important;
+  }
+
+  .bc-rise,
+  .bc-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-code-shell,
+  .bc-slot-pop,
+  .bc-stamp-in,
+  .bc-tension-stage,
+  .bc-tension-banner,
+  .bc-bluff-pop,
+  .bc-card-slam-1,
+  .bc-card-slam-2,
+  .bc-card-slam-break,
+  .bc-crack-in {
+    animation: none !important;
+  }
+}
+
+/* Interactive Purse Planner range slider */
+.bc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+  cursor: pointer;
+}
+
+.bc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--bc-accent);
+  border: 3px solid #06090f;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 14px rgba(var(--bc-spot-rgb), 0.65);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+}
+
+.bc-range::-webkit-slider-thumb:hover,
+.bc-range::-webkit-slider-thumb:active {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55), 0 0 22px rgba(var(--bc-spot-rgb), 0.85);
+}
+
+.bc-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--bc-accent);
+  border: 3px solid #06090f;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 14px rgba(var(--bc-spot-rgb), 0.65);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+}
+
+.bc-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px #ffffff, 0 0 20px rgba(var(--bc-spot-rgb), 0.9);
+}
+
+@keyframes bc-stamp-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.35) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.bc-stamp-in {
+  animation: bc-stamp-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Final-5s Tension Stage ("Going once / Going twice / Final call") */
+@keyframes bc-tension-rim {
+  0%,
+  100% {
+    box-shadow:
+      0 16px 40px rgba(0, 0, 0, 0.5),
+      0 0 0 1px rgba(255, 71, 108, 0.45),
+      0 0 28px rgba(255, 71, 108, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 16px 44px rgba(0, 0, 0, 0.55),
+      0 0 0 2px rgba(255, 71, 108, 0.85),
+      0 0 46px rgba(255, 71, 108, 0.32);
+  }
+}
+
+.bc-tension-stage {
+  border-color: rgba(255, 71, 108, 0.72) !important;
+  animation: bc-tension-rim 0.9s ease-in-out infinite;
+}
+
+@keyframes bc-tension-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bc-tension-banner {
+  animation: bc-tension-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bc-bluff-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bc-bluff-pop {
+  animation: bc-bluff-pop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Physical player-card recoil when the 3D gavel slams it */
+@keyframes bc-card-slam-soft {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  }
+  18% {
+    transform: translate3d(0, 12px, 0) scale(0.972) rotate(-0.6deg);
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.6),
+      0 0 0 2px rgba(255, 214, 92, 0.78),
+      0 0 42px rgba(255, 214, 92, 0.34);
+  }
+  52% {
+    transform: translate3d(0, -3px, 0) scale(1.008) rotate(0.2deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes bc-card-slam-heavy {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  14% {
+    transform: translate3d(0, 16px, 0) scale(0.958) rotate(0.75deg);
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.7),
+      0 0 0 2px rgba(0, 255, 157, 0.85),
+      0 0 56px rgba(255, 214, 92, 0.42);
+  }
+  42% {
+    transform: translate3d(0, -5px, 0) scale(1.012) rotate(-0.25deg);
+  }
+  72% {
+    transform: translate3d(0, 2px, 0) scale(0.998);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes bc-card-slam-break {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  10% {
+    transform: translate3d(-4px, 16px, 0) scale(0.952) rotate(-1.35deg);
+    box-shadow:
+      0 4px 18px rgba(0, 0, 0, 0.75),
+      0 0 0 2.5px rgba(255, 59, 92, 0.92),
+      0 0 58px rgba(255, 59, 92, 0.48);
+  }
+  26% {
+    transform: translate3d(6px, 6px, 0) scale(0.985) rotate(1.1deg);
+  }
+  44% {
+    transform: translate3d(-4px, -3px, 0) scale(1.006) rotate(-0.5deg);
+  }
+  66% {
+    transform: translate3d(2px, 1px, 0) scale(0.998) rotate(0.2deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes bc-crack-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+.bc-card-slam-1 {
+  animation: bc-card-slam-soft 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bc-card-slam-2 {
+  animation: bc-card-slam-heavy 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bc-card-slam-break {
+  animation: bc-card-slam-break 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bc-crack-in {
+  animation: bc-crack-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .font-display {

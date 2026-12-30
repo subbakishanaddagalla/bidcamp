@@ -33,9 +33,38 @@ const SIZE_CLASSES: Record<NonNullable<PlayerAvatarProps['size']>, { box: string
   xl: { box: 'h-28 w-28 sm:h-36 sm:w-36 rounded-xl', text: 'text-3xl sm:text-4xl' },
 };
 
-// Short-lived client miss cache (45s) so transient 429/timeout failures recover automatically
-const FAILED_PHOTO_TTL_MS = 45_000;
+// Short-lived client miss cache (3m, shared in sessionStorage) so refreshes don't re-spam misses
+const FAILED_PHOTO_TTL_MS = 180_000;
+const FAILED_STORAGE_KEY = 'bidcamp_photo_misses_v1';
 const failedPhotoAt = new Map<string, number>();
+
+try {
+  const raw = sessionStorage.getItem(FAILED_STORAGE_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    const now = Date.now();
+    for (const [k, ts] of Object.entries(parsed)) {
+      if (typeof ts === 'number' && now - ts <= FAILED_PHOTO_TTL_MS) {
+        failedPhotoAt.set(k, ts);
+      }
+    }
+  }
+} catch {
+  // ignore sessionStorage errors
+}
+
+function saveMissCache(): void {
+  try {
+    const now = Date.now();
+    const obj: Record<string, number> = {};
+    for (const [k, ts] of failedPhotoAt.entries()) {
+      if (now - ts <= FAILED_PHOTO_TTL_MS) obj[k] = ts;
+    }
+    sessionStorage.setItem(FAILED_STORAGE_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore
+  }
+}
 
 function isRecentlyFailed(playerId: string): boolean {
   const ts = failedPhotoAt.get(playerId);
@@ -75,18 +104,11 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 
   const [failed, setFailed] = useState(() => isRecentlyFailed(playerId));
   const [loaded, setLoaded] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const retryTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (retryTimerRef.current) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
     setFailed(isRecentlyFailed(playerId));
     setLoaded(false);
-    setRetryCount(0);
   }, [playerId]);
 
   // Catch browser-cached images that already finished loading before onLoad attached
@@ -96,27 +118,15 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
       setLoaded(true);
       setFailed(false);
     }
-  }, [playerId, retryCount]);
-
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
-    };
-  }, []);
+  }, [playerId]);
 
   const dims = SIZE_CLASSES[size];
   const gradient = ROLE_RING[displayRole];
-  const baseSrc = `/api/player-photo/${encodeURIComponent(playerId)}`;
-  const src = retryCount > 0 ? `${baseSrc}?retry=${retryCount}` : baseSrc;
+  const src = `/api/player-photo/${encodeURIComponent(playerId)}`;
 
   const handleError = () => {
-    if (retryCount < 1) {
-      retryTimerRef.current = window.setTimeout(() => {
-        setRetryCount((c) => c + 1);
-      }, 1200);
-      return;
-    }
     failedPhotoAt.set(playerId, Date.now());
+    saveMissCache();
     setFailed(true);
   };
 
@@ -218,7 +228,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           ref={imgRef}
           src={src}
           alt={displayName}
-          loading={size === 'xl' || size === 'lg' || size === 'md' ? 'eager' : 'lazy'}
+          loading={size === 'xl' ? 'eager' : 'lazy'}
+          decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => {
             failedPhotoAt.delete(playerId);

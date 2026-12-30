@@ -52,6 +52,17 @@ export const SealedBidPanel: React.FC<SealedBidPanelProps> = ({
     setBidInput(Number((amountLakhs / 100).toFixed(2)).toString());
   };
 
+  const adjustBid = (deltaCr: number) => {
+    const currentCr = bidLakhs > 0 ? bidLakhs / 100 : baseLakhs / 100;
+    const nextCr = Math.max(
+      baseLakhs / 100,
+      Math.min(maxSafeLakhs / 100, Number((currentCr + deltaCr).toFixed(2)))
+    );
+    const nextLakhs = Math.round(nextCr * 100);
+    setBidLakhs(nextLakhs);
+    setBidInput(Number(nextCr.toFixed(2)).toString());
+  };
+
   if (!sb) return null;
 
   const alreadySubmitted = myTeam ? sb.submittedTeams.includes(myTeam.teamCode) : false;
@@ -156,7 +167,7 @@ export const SealedBidPanel: React.FC<SealedBidPanelProps> = ({
                 : `Overseas limit reached (${myTeam.maxOverseas}).`}
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-3 rounded-xl bg-white/[0.06] p-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-3 rounded-xl bg-white/[0.06] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <label htmlFor="sealed-bid-amount" className="font-semibold text-white">
                   Enter your one-shot secret bid
@@ -166,14 +177,15 @@ export const SealedBidPanel: React.FC<SealedBidPanelProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
                 <div className="flex flex-1 items-center gap-2">
                   <input
                     id="sealed-bid-amount"
                     type="number"
                     min={baseLakhs / 100}
                     max={Math.max(baseLakhs / 100, maxSafeLakhs / 100)}
-                    step={0.25}
+                    step="any"
+                    inputMode="decimal"
                     value={bidInput}
                     onChange={(e) => {
                       const raw = e.target.value;
@@ -192,6 +204,42 @@ export const SealedBidPanel: React.FC<SealedBidPanelProps> = ({
                   <span className="shrink-0 font-mono text-sm font-semibold text-stage-muted">Cr</span>
                 </div>
 
+                {/* Quick Step Buttons */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => adjustBid(-0.25)}
+                    className="cursor-pointer min-h-[46px] px-2.5 rounded-lg border border-white/15 bg-white/5 font-mono text-xs font-semibold text-slate-300 hover:bg-white/10 active:scale-95 transition-all"
+                    title="Decrease by 0.25 Cr"
+                  >
+                    -0.25
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustBid(0.25)}
+                    className="cursor-pointer min-h-[46px] px-2.5 rounded-lg border border-white/15 bg-white/5 font-mono text-xs font-semibold text-slate-300 hover:bg-white/10 active:scale-95 transition-all"
+                    title="Increase by 0.25 Cr"
+                  >
+                    +0.25
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustBid(0.5)}
+                    className="cursor-pointer min-h-[46px] px-2.5 rounded-lg border border-white/15 bg-white/5 font-mono text-xs font-semibold text-slate-300 hover:bg-white/10 active:scale-95 transition-all"
+                    title="Increase by 0.50 Cr"
+                  >
+                    +0.5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustBid(1.0)}
+                    className="cursor-pointer min-h-[46px] px-2.5 rounded-lg border border-white/15 bg-white/5 font-mono text-xs font-semibold text-slate-300 hover:bg-white/10 active:scale-95 transition-all"
+                    title="Increase by 1.00 Cr"
+                  >
+                    +1.0
+                  </button>
+                </div>
+
                 <button
                   type="submit"
                   disabled={!canSubmit}
@@ -208,10 +256,22 @@ export const SealedBidPanel: React.FC<SealedBidPanelProps> = ({
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              {/* Inline warning for invalid ranges without browser popups */}
+              {bidInput.trim() !== '' && bidLakhs > 0 && bidLakhs < baseLakhs && (
+                <p className="text-[11px] font-medium text-amber-300">
+                  Minimum bid must be at least {formatLakhsToCrores(baseLakhs)} (player base price).
+                </p>
+              )}
+              {bidInput.trim() !== '' && bidLakhs > maxSafeLakhs && (
+                <p className="text-[11px] font-medium text-crimson-strong">
+                  Bid exceeds your maximum safe purse limit ({formatCompactCurrency(maxSafeLakhs)}) to protect remaining squad spots.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] text-stage-muted mr-1">Presets:</span>
                 {[baseLakhs, valueInfo?.estimatedMinLakhs ?? baseLakhs, valueInfo?.fairLakhs ?? baseLakhs, valueInfo?.estimatedMaxLakhs ?? baseLakhs]
                   .filter((v, idx, arr) => v >= baseLakhs && v <= maxSafeLakhs && arr.indexOf(v) === idx)
-                  .slice(0, 4)
                   .map((preset) => (
                     <button
                       key={preset}

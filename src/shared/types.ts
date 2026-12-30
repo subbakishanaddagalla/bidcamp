@@ -8,6 +8,11 @@ export type AuctionSetId =
   | 'FAST_BOWLERS'
   | 'SPINNERS'
   | 'UNCAPPED'
+  | 'UNCAPPED_BAT'
+  | 'UNCAPPED_WK'
+  | 'UNCAPPED_AR'
+  | 'UNCAPPED_FAST'
+  | 'UNCAPPED_SPIN'
   | 'ACCELERATED';
 
 export type AuctionFormat = 'MEGA' | 'MINI' | 'EXPRESS' | 'LEGENDS' | 'WPL';
@@ -46,12 +51,55 @@ export const SOUNDBOARD_ITEMS: { id: SoundboardId; label: string; shortLabel: st
   { id: 'OUT_OF_PURSE', label: 'Out of Purse!', shortLabel: 'Broke!' },
 ];
 
-export const MAX_RETENTION_PICKS = 4;
+export type BluffCalloutId = 'SURE' | 'MAXED' | 'BOLD' | 'YOURS';
 
-export function getRetentionSlabLakhs(pickIndex: number, capped: boolean): number {
+export interface BluffEvent {
+  id: string;
+  bluffId: BluffCalloutId;
+  text: string;
+  senderName: string;
+  teamCode: TeamCode | null;
+  targetTeamCode: TeamCode;
+  createdAt: number;
+}
+
+export const BLUFF_CALLOUTS: { id: BluffCalloutId; label: string; shortLabel: string }[] = [
+  { id: 'SURE', label: 'Are you sure?', shortLabel: 'Sure?' },
+  { id: 'MAXED', label: 'Maxed out?', shortLabel: 'Maxed?' },
+  { id: 'BOLD', label: 'Bold bid!', shortLabel: 'Bold!' },
+  { id: 'YOURS', label: 'All yours!', shortLabel: 'Yours!' },
+];
+
+export type SaleVoteChoice = 'STEAL' | 'OVERPAY';
+
+export interface SaleVoteSummary {
+  saleKey: string;
+  stealCount: number;
+  overpayCount: number;
+}
+
+export const MAX_RETENTION_PICKS = 6;
+export const MAX_CAPPED_RETENTIONS = 5;
+export const MAX_UNCAPPED_RETENTIONS = 2;
+export const MIN_PURSE_SPEND_PCT = 75;
+export const MINI_OVERSEAS_FEE_CAP_LAKHS = 1800; // ₹18 Cr max overseas payout in Mini Auction
+export const MAX_ACCELERATED_NOMINATIONS_PER_TEAM = 5;
+
+export const OFFICIAL_BASE_PRICE_SLABS_LAKHS = [30, 40, 50, 75, 100, 125, 150, 200] as const;
+
+export function getMinSpendLakhs(initialPurseLakhs: number): number {
+  return Math.round((initialPurseLakhs * MIN_PURSE_SPEND_PCT) / 100);
+}
+
+/**
+ * Official IPL 2025/2026 retention slabs:
+ * - Capped picks 1..5: ₹18 Cr, ₹14 Cr, ₹11 Cr, ₹18 Cr, ₹14 Cr
+ * - Uncapped Indian picks (up to 2): ₹4 Cr each
+ */
+export function getRetentionSlabLakhs(cappedOrPickIndex: number, capped: boolean): number {
   if (!capped) return 400; // ₹4 Cr uncapped slab
-  const slabs = [1800, 1400, 1100, 1800];
-  return slabs[Math.min(slabs.length - 1, Math.max(0, pickIndex))];
+  const slabs = [1800, 1400, 1100, 1800, 1400];
+  return slabs[Math.min(slabs.length - 1, Math.max(0, cappedOrPickIndex))];
 }
 
 export function getRtmCardsForRetentions(
@@ -59,8 +107,9 @@ export function getRtmCardsForRetentions(
   enableRtm: boolean,
   format: AuctionFormat
 ): number {
-  if (!enableRtm) return 0;
-  const maxTotal = format === 'EXPRESS' ? 3 : 4;
+  // Real IPL rule: RTM cards are only allowed in Mega Auctions (not Mini, WPL, Legends).
+  if (!enableRtm || format === 'MINI' || format === 'WPL' || format === 'LEGENDS') return 0;
+  const maxTotal = format === 'EXPRESS' ? 3 : 6;
   return Math.max(0, maxTotal - retainedCount);
 }
 
@@ -132,6 +181,9 @@ export interface BoughtPlayer {
   teamCode: TeamCode;
   isRetained?: boolean;
   viaRtm?: boolean;
+  /** In Mini Auctions, overseas player payout is capped at ₹18 Cr; excess goes to welfare fund. */
+  cappedPayoutLakhs?: number;
+  welfareExcessLakhs?: number;
 }
 
 export interface TeamSlotState {
@@ -167,11 +219,16 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export type RtmStage = 'RTM_CALL' | 'FINAL_HIKE' | 'FINAL_MATCH';
+
 export interface PendingRtmState {
   player: Player;
   winningTeam: TeamCode;
   rtmTeam: TeamCode;
   amountLakhs: number;
+  originalBidLakhs: number;
+  stage: RtmStage;
+  hikeApplied?: boolean;
   expiresAt: number;
   remainingSec: number;
 }
@@ -296,6 +353,9 @@ export interface RoomState {
     viaRtm?: boolean;
   } | null;
   acceleratedStarted: boolean;
+  acceleratedPass?: number;
+  acceleratedNominations?: Partial<Record<TeamCode, string[]>>;
+  welfareFundLakhs?: number;
   createdAt: number;
   updatedAt: number;
   roundNumber: number;
@@ -347,9 +407,11 @@ export interface ClientToServerMessage {
     | 'auction:undo_last_lot'
     | 'auction:bid'
     | 'auction:rtm_decision'
+    | 'auction:rtm_hike'
     | 'auction:pause'
     | 'auction:resume'
     | 'auction:skip'
+    | 'auction:submit_nominations'
     | 'auction:start_accelerated'
     | 'auction:start_sealed_bid'
     | 'auction:submit_sealed_bid'
@@ -361,6 +423,8 @@ export interface ClientToServerMessage {
     | 'chat:send'
     | 'reaction:send'
     | 'soundboard:send'
+    | 'bluff:send'
+    | 'sale_vote:send'
     | 'duel:join'
     | 'duel:start'
     | 'duel:answer'
@@ -375,6 +439,7 @@ export interface ClientToServerMessage {
   amountLakhs?: number;
   auctioneerMode?: AuctioneerMode;
   useRtm?: boolean;
+  skipHike?: boolean;
   enabled?: boolean;
   customPlayer?: CustomPlayerInput;
   nominatedUnsoldIds?: string[];
@@ -388,6 +453,9 @@ export interface ClientToServerMessage {
   emoji?: string;
   label?: string;
   soundId?: SoundboardId;
+  bluffId?: BluffCalloutId;
+  saleKey?: string;
+  vote?: SaleVoteChoice;
   playerId?: string;
   questionIndex?: number;
 }
@@ -401,6 +469,8 @@ export interface ServerToClientMessage {
     | 'room:chat'
     | 'room:reaction'
     | 'room:soundboard'
+    | 'room:bluff'
+    | 'room:sale_vote'
     | 'room:error'
     | 'duel:state'
     | 'pong';
@@ -412,6 +482,8 @@ export interface ServerToClientMessage {
   chatMessage?: ChatMessage;
   reaction?: AuctionReaction;
   soundboard?: SoundboardEvent;
+  bluffEvent?: BluffEvent;
+  saleVoteSummary?: SaleVoteSummary;
   bidEntry?: BidLogEntry;
   currentBidLakhs?: number;
   currentBidderTeam?: TeamCode | null;
@@ -473,10 +545,10 @@ export function formatCompactCurrency(lakhs: number): string {
 }
 
 export function getBidIncrementLakhs(currentBidLakhs: number): number {
-  if (currentBidLakhs < 100) return 10;
-  if (currentBidLakhs < 200) return 20;
-  if (currentBidLakhs < 500) return 25;
-  return 50;
+  if (currentBidLakhs < 100) return 5;
+  if (currentBidLakhs < 200) return 10;
+  if (currentBidLakhs < 500) return 20;
+  return 25;
 }
 
 export function getNextBidLakhs(
@@ -496,6 +568,11 @@ export const SET_LABELS: Record<AuctionSetId, string> = {
   FAST_BOWLERS: 'Fast Bowlers',
   SPINNERS: 'Spin Bowlers',
   UNCAPPED: 'Uncapped Stars',
+  UNCAPPED_BAT: 'Uncapped Batters',
+  UNCAPPED_WK: 'Uncapped Wicketkeepers',
+  UNCAPPED_AR: 'Uncapped All-Rounders',
+  UNCAPPED_FAST: 'Uncapped Fast Bowlers',
+  UNCAPPED_SPIN: 'Uncapped Spinners',
   ACCELERATED: 'Accelerated Round',
 };
 

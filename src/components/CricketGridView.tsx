@@ -218,7 +218,7 @@ export const CricketGridView: React.FC = () => {
   const activeCol = selectedCell !== null ? grid.cols[selectedCell % 3] : null;
 
   return (
-    <main className="mx-auto max-w-[960px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
+    <main className="bc-view-enter mx-auto max-w-[960px] px-4 pb-24 pt-7 sm:px-8 sm:pt-10 md:pb-20">
       <div className="flex flex-col gap-5 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="text-xs font-semibold text-accent-text">

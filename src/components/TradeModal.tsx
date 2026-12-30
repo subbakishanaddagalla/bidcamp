@@ -298,7 +298,8 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 <input
                   id="trade-cash-input"
                   type="number"
-                  step={0.25}
+                  step="any"
+                  inputMode="decimal"
                   min={minCashCr}
                   max={maxCashCr}
                   value={cashInput}

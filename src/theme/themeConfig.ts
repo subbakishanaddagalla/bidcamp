@@ -120,7 +120,8 @@ export function getPreset(themeId: ThemeId): ThemePreset {
 
 export function computeAccentVars(themeId: ThemeId, accent: AccentChoice): ComputedAccentVars {
   const preset = getPreset(themeId);
-  if (accent === 'default') {
+  const franchise = accent !== 'default' && accent in FRANCHISE_MAP ? FRANCHISE_MAP[accent as TeamCode] : null;
+  if (!franchise) {
     const rgb = hexToRgb(preset.defaultAccent.base);
     return {
       accent: preset.defaultAccent.base,
@@ -133,7 +134,6 @@ export function computeAccentVars(themeId: ThemeId, accent: AccentChoice): Compu
     };
   }
 
-  const franchise = FRANCHISE_MAP[accent];
   const raw = franchise.primaryColor;
   const lum = relativeLuminance(raw);
   const rgb = hexToRgb(raw);
@@ -170,12 +170,13 @@ export function loadThemePreferences(): ThemePreferences {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY);
     if (!raw) return DEFAULT_THEME_PREFS;
-    const parsed = JSON.parse(raw) as Partial<ThemePreferences>;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_THEME_PREFS;
     const validTheme = THEME_PRESETS.some((t) => t.id === parsed.theme)
       ? (parsed.theme as ThemeId)
       : DEFAULT_THEME_PREFS.theme;
     const validAccent =
-      parsed.accent === 'default' || (parsed.accent && parsed.accent in FRANCHISE_MAP)
+      parsed.accent === 'default' || (typeof parsed.accent === 'string' && parsed.accent in FRANCHISE_MAP)
         ? (parsed.accent as AccentChoice)
         : DEFAULT_THEME_PREFS.accent;
     return {

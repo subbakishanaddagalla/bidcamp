@@ -58,7 +58,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-md"
+      className="bc-modal-backdrop fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-5 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-name-title"
@@ -71,14 +71,21 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
 
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-accent-text">BidCamp</p>
-              <h2
-                id="welcome-name-title"
-                className="font-display mt-1 text-3xl font-bold leading-none tracking-wide text-ink sm:text-[34px]"
-              >
-                {canClose ? 'Change Your Name' : 'What should we call you?'}
-              </h2>
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/aistudio/image_ecc051bb.png"
+                alt="BidCamp logo"
+                className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-sm"
+              />
+              <div>
+                <p className="text-xs font-semibold text-accent-text">BidCamp</p>
+                <h2
+                  id="welcome-name-title"
+                  className="font-display mt-1 text-3xl font-bold leading-none tracking-wide text-ink sm:text-[34px]"
+                >
+                  {canClose ? 'Change Your Name' : 'What should we call you?'}
+                </h2>
+              </div>
             </div>
             {canClose && onClose && (
               <button

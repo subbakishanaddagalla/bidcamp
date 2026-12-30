@@ -30,12 +30,15 @@ import {
 } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import {
+  BLUFF_CALLOUTS,
   ROLE_LABELS,
   SET_LABELS,
   SOUNDBOARD_ITEMS,
   formatLakhsToCrores,
   type AuctionReaction,
   type AuctionSetId,
+  type BluffCalloutId,
+  type BluffEvent,
   type RoomState,
   type SoundboardEvent,
   type SoundboardId,
@@ -43,6 +46,7 @@ import {
   type TeamSlotState,
 } from '../shared/types.ts';
 import type { WatchlistMap } from '../utils/watchlist.ts';
+import type { RivalThreat, SquadGapInsight } from '../utils/auctionInsights.ts';
 import { isSpeechSupported, speakVoicePreview } from '../utils/auctioneerVoice.ts';
 import { evaluateLiveBidValue } from '../shared/tradeValuation.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
@@ -58,6 +62,11 @@ const SET_CODES: Record<AuctionSetId, string> = {
   FAST_BOWLERS: 'FB',
   SPINNERS: 'SP',
   UNCAPPED: 'UC',
+  UNCAPPED_BAT: 'UB',
+  UNCAPPED_WK: 'UW',
+  UNCAPPED_AR: 'UA',
+  UNCAPPED_FAST: 'UF',
+  UNCAPPED_SPIN: 'US',
   ACCELERATED: 'AC',
 };
 
@@ -107,6 +116,7 @@ interface MobileAuctionLayoutProps {
   onSendReaction: (emoji: string, label: string) => void;
   onBid: (customAmountLakhs?: number) => void;
   onRtmDecision: (useRtm: boolean) => void;
+  onRtmHike?: (amountLakhs?: number, skipHike?: boolean) => void;
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
@@ -119,6 +129,10 @@ interface MobileAuctionLayoutProps {
   onToggleWatchlist?: (playerId: string) => void;
   activeSoundboard?: SoundboardEvent | null;
   onSendSoundboard?: (soundId: SoundboardId) => void;
+  activeBluff?: BluffEvent | null;
+  onSendBluff?: (bluffId: BluffCalloutId) => void;
+  squadGap?: SquadGapInsight | null;
+  rivalThreats?: RivalThreat[];
   onUndoLastLot?: () => void;
   onOpenAnalytics?: () => void;
   muted: boolean;
@@ -154,6 +168,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   onSendReaction,
   onBid,
   onRtmDecision,
+  onRtmHike,
   onPause,
   onResume,
   onSkip,
@@ -166,6 +181,10 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   onToggleWatchlist,
   activeSoundboard = null,
   onSendSoundboard,
+  activeBluff = null,
+  onSendBluff,
+  squadGap = null,
+  rivalThreats = [],
   onUndoLastLot,
   onOpenAnalytics,
   muted,
@@ -208,6 +227,13 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   const timerRatio =
     room.phase === 'LIVE' ? Math.max(0, Math.min(1, room.timerRemainingSec / timerMax)) : 0;
   const timerUrgent = room.phase === 'LIVE' && room.timerRemainingSec <= 2;
+  const timerTension = room.phase === 'LIVE' && room.timerRemainingSec > 0 && room.timerRemainingSec <= 5;
+  const tensionLabel =
+    room.timerRemainingSec <= 1
+      ? 'FINAL CALL!'
+      : room.timerRemainingSec <= 3
+        ? 'GOING TWICE…'
+        : 'GOING ONCE…';
   const timerWarn = room.phase === 'LIVE' && room.timerRemainingSec <= 4 && !timerUrgent;
 
   const ringRadius = 20;
@@ -363,9 +389,9 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
 
       {/* Main Content Stack */}
       <div className="space-y-3 px-3">
-        {/* Compact Stage Utility Strip (Voice, Ambience, Sets/Queue, Analytics, Host Undo) */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Single-Row Scrollable Stage Utility Strip (Voice, Ambience, Sets/Queue, Analytics, Host Undo) */}
+        <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {isSpeechSupported() && (
               <div ref={mobileVoiceMenuRef} className="relative flex items-center">
                 <button
@@ -479,7 +505,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               onClick={onUndoLastLot}
               disabled={!room.canUndoLastLot}
               aria-label="Undo last lot"
-              className="cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border border-gold/45 bg-gold-soft px-2.5 text-[11px] font-semibold text-gold disabled:opacity-35"
+              className="cursor-pointer inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-gold/45 bg-gold-soft px-3 text-[11px] font-semibold text-gold disabled:opacity-35"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span>Undo</span>
@@ -497,7 +523,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             compact
           />
         ) : (
-        <section className="relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
+        <section
+          className={`relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_12px_32px_rgba(0,0,0,0.4)] transition-all duration-300 ${
+            timerTension ? 'bc-tension-stage' : ''
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2">
             <span className="font-mono text-[11px] font-medium text-stage-muted">
               Lot {lotNum} of {room.totalPoolSize} · {setCode}
@@ -539,6 +569,31 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <Volume1 className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
                   {activeSoundboard.label} · {activeSoundboard.teamCode ?? activeSoundboard.senderName}
+                </span>
+              </div>
+            )}
+
+            {activeBluff && (
+              <div className="bc-bluff-pop mb-2.5 flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-100">
+                <span className="truncate">
+                  <strong>{activeBluff.teamCode ?? activeBluff.senderName}</strong> →{' '}
+                  <strong className="text-stage-gold">{activeBluff.targetTeamCode}</strong>: &ldquo;
+                  {activeBluff.text}&rdquo;
+                </span>
+              </div>
+            )}
+
+            {timerTension && (
+              <div
+                key={`mt-${room.timerRemainingSec <= 1 ? 'final' : room.timerRemainingSec <= 3 ? 'twice' : 'once'}`}
+                className="bc-tension-banner mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-crimson/65 bg-crimson/22 px-3 py-1.5 text-[11px] font-bold tracking-wider text-white"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Gavel className="h-3.5 w-3.5 text-stage-gold" />
+                  {tensionLabel}
+                </span>
+                <span className="font-mono tabular-nums text-stage-gold">
+                  {room.timerRemainingSec}s
                 </span>
               </div>
             )}
@@ -620,6 +675,19 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                           : currentPlayer.specialty
                         : `${currentPlayer.specialty} · ${currentPlayer.battingStyle}`}
                     </div>
+                    {squadGap && (
+                      <div
+                        className={`mt-1.5 inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          squadGap.tone === 'need'
+                            ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-200'
+                            : squadGap.tone === 'warn'
+                              ? 'border-crimson/55 bg-crimson/18 text-[#FFA4A4]'
+                              : 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                        }`}
+                      >
+                        <span className="truncate">{squadGap.text}</span>
+                      </div>
+                    )}
 
                     <div className="mt-2.5 text-[11px] font-medium text-stage-muted">
                       {hasBid ? 'Current bid' : 'Base price'}
@@ -764,6 +832,28 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                         style={{ left: `${valuePositionPct}%` }}
                       />
                     </div>
+                    <div className="mt-1 flex items-center justify-between text-[9px] font-medium text-stage-muted">
+                      <span className={liveValue.verdict === 'STEAL' ? 'text-stage-highlight' : ''}>Steal</span>
+                      <span className={liveValue.verdict === 'FAIR' ? 'text-stage-gold' : ''}>Fair</span>
+                      <span className={liveValue.verdict === 'OVERPAY' ? 'text-[#FF8A8A]' : ''}>Overpay</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Compact Rival Purse Threat Radar */}
+                {room.phase === 'LIVE' && rivalThreats.length > 0 && (
+                  <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[10px]">
+                    <span className="shrink-0 font-semibold text-stage-muted">Rivals:</span>
+                    {rivalThreats.map((rt) => (
+                      <span
+                        key={rt.teamCode}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/12 bg-black/30 px-2 py-0.5 font-mono tabular-nums text-white"
+                      >
+                        <TeamCrest teamCode={rt.teamCode} size="xs" className="!h-3.5 !w-3.5 !rounded-sm" />
+                        <span className="font-bold">{rt.teamCode}</span>
+                        <span className="text-stage-gold">{formatLakhsToCrores(rt.purseLakhs)}</span>
+                      </span>
+                    ))}
                   </div>
                 )}
               </>
@@ -774,44 +864,88 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
         </section>
         )}
 
-        {/* RTM Decision Card */}
-        {room.phase === 'RTM_DECISION' && room.pendingRtm && (
-          <section className="rounded-2xl border border-gold/40 bg-gold-soft p-4">
-            <div className="text-xs font-semibold text-gold-strong">
-              Right to Match · {room.pendingRtm.remainingSec}s left
-            </div>
-            <div className="font-display mt-1 text-xl font-bold text-ink">
-              {FRANCHISE_MAP[room.pendingRtm.rtmTeam].name} can match{' '}
-              {formatLakhsToCrores(room.pendingRtm.amountLakhs)}
-            </div>
-            <div className="mt-0.5 text-xs text-muted">
-              For {room.pendingRtm.player.name} (held by {room.pendingRtm.winningTeam})
-            </div>
+        {/* RTM 3-Stage Decision Card (Real IPL One Final Hike Rule) */}
+        {room.phase === 'RTM_DECISION' && room.pendingRtm && (() => {
+          const rtm = room.pendingRtm;
+          const stage = rtm.stage ?? 'RTM_CALL';
+          const isRtmOwner = myTeam?.teamCode === rtm.rtmTeam;
+          const isWinningOwner = myTeam?.teamCode === rtm.winningTeam;
+          const stageLabel =
+            stage === 'RTM_CALL'
+              ? 'Step 1/3 · Raise RTM?'
+              : stage === 'FINAL_HIKE'
+                ? 'Step 2/3 · One Final Hike'
+                : 'Step 3/3 · Match Final Price';
 
-            {myTeam?.teamCode === room.pendingRtm.rtmTeam ? (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onRtmDecision(true)}
-                  className="cursor-pointer min-h-[44px] rounded-xl bg-gold text-sm font-bold text-[#050811] active:scale-[0.98]"
-                >
-                  Use RTM
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRtmDecision(false)}
-                  className="cursor-pointer min-h-[44px] rounded-xl bg-surface border border-input-line text-sm font-semibold text-ink"
-                >
-                  Pass
-                </button>
+          return (
+            <section className="rounded-2xl border border-gold/45 bg-gold-soft p-4">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-gold-strong">
+                <span>{stageLabel}</span>
+                <span className="font-mono">{rtm.remainingSec}s left</span>
               </div>
-            ) : (
-              <div className="mt-2 text-xs font-medium text-gold-strong">
-                Waiting on {room.pendingRtm.rtmTeam}...
+              <div className="font-display mt-1 text-xl font-bold text-ink">
+                {stage === 'FINAL_HIKE'
+                  ? `${FRANCHISE_MAP[rtm.winningTeam].name}: raise above ${formatLakhsToCrores(rtm.amountLakhs)}?`
+                  : `${FRANCHISE_MAP[rtm.rtmTeam].name}: match ${formatLakhsToCrores(rtm.amountLakhs)}?`}
               </div>
-            )}
-          </section>
-        )}
+              <div className="mt-0.5 text-xs text-muted">
+                {rtm.player.name} · Held by {rtm.winningTeam}
+                {rtm.hikeApplied ? ` (hiked from ${formatLakhsToCrores(rtm.originalBidLakhs)})` : ''}
+              </div>
+
+              {stage === 'RTM_CALL' || stage === 'FINAL_MATCH' ? (
+                isRtmOwner ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onRtmDecision(true)}
+                      className="cursor-pointer min-h-[44px] rounded-xl bg-gold text-sm font-bold text-[#050811] active:scale-[0.98]"
+                    >
+                      {stage === 'RTM_CALL' ? 'Raise RTM' : `Match ${formatLakhsToCrores(rtm.amountLakhs)}`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRtmDecision(false)}
+                      className="cursor-pointer min-h-[44px] rounded-xl bg-surface border border-input-line text-sm font-semibold text-ink"
+                    >
+                      {stage === 'RTM_CALL' ? 'Pass' : 'Walk Away'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 text-xs font-medium text-gold-strong">
+                    Waiting on {rtm.rtmTeam}...
+                  </div>
+                )
+              ) : isWinningOwner ? (
+                <div className="mt-3 space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[50, 100, 200].map((bump) => (
+                      <button
+                        key={bump}
+                        type="button"
+                        onClick={() => onRtmHike?.(rtm.amountLakhs + bump, false)}
+                        className="cursor-pointer min-h-[42px] rounded-xl bg-gold text-xs font-bold text-[#050811] active:scale-[0.98]"
+                      >
+                        +{formatLakhsToCrores(bump)}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRtmHike?.(undefined, true)}
+                    className="cursor-pointer w-full min-h-[40px] rounded-xl bg-surface border border-input-line text-xs font-semibold text-ink"
+                  >
+                    Keep Price (Let {rtm.rtmTeam} Take It)
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-2 text-xs font-medium text-gold-strong">
+                  Waiting on {rtm.winningTeam} to set final hike...
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Your Purse Summary Card */}
         {myTeam ? (
@@ -1142,6 +1276,23 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 ))}
               </div>
             )}
+            {onSendBluff && room.phase === 'LIVE' && room.currentBidderTeam && !userHoldsBid && (
+              <div className="grid grid-cols-4 gap-1 border-t border-subtle pt-1.5">
+                {BLUFF_CALLOUTS.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      onSendBluff(b.id);
+                      setReactOpen(false);
+                    }}
+                    className="cursor-pointer rounded-lg border border-rose-400/35 bg-rose-500/15 px-1.5 py-1.5 text-[10px] font-semibold text-rose-200 active:bg-rose-500/30"
+                  >
+                    {b.shortLabel}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1250,7 +1401,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             </svg>
             <span
               className={`font-mono absolute text-base font-bold tabular-nums ${
-                timerUrgent ? 'text-crimson' : timerWarn ? 'text-gold' : 'text-ink'
+                timerUrgent ? 'bc-urgent-pulse text-crimson' : timerWarn ? 'text-gold' : 'text-ink'
               }`}
             >
               {room.phase === 'LIVE' ? room.timerRemainingSec : room.phase === 'PAUSED' ? 'II' : '—'}
@@ -1258,11 +1409,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
           </div>
 
           {room.phase === 'SEALED_BID' ? (
-            <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl border border-gold/40 bg-gold-soft px-4 text-[14px] font-bold text-gold">
-              <span>Sealed-bid round active above</span>
+            <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-full border border-gold/40 bg-gold-soft px-4 text-[14px] font-bold text-gold">
+              <span>Sealed-bid round above</span>
             </div>
           ) : userHoldsBid ? (
-            <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl bg-stage px-4 text-[14px] font-bold text-white">
+            <div className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-full border border-stage-highlight/30 bg-stage px-4 text-[14px] font-bold text-white shadow-[0_0_20px_rgba(0,255,157,0.16)]">
               <Check className="h-4.5 w-4.5 stroke-[2.6] text-stage-highlight" />
               <span className="truncate">You hold the bid</span>
             </div>
@@ -1271,7 +1422,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               type="button"
               disabled={!myBidEligibility.canBid}
               onClick={() => onBid()}
-              className="cursor-pointer flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[15px] font-bold text-accent-ink transition-colors hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted"
+              className={`cursor-pointer flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[15px] font-bold transition-all active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted ${
+                myBidEligibility.canBid
+                  ? 'bc-cta-shimmer bg-accent text-accent-ink hover:bg-accent-hover shadow-[0_6px_22px_rgba(var(--bc-spot-rgb),0.28)]'
+                  : 'bg-subtle text-muted'
+              }`}
             >
               <Gavel className="h-4.5 w-4.5 shrink-0" />
               <span className="truncate">

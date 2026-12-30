@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Check,
@@ -31,10 +31,19 @@ import {
   Undo2,
   BarChart3,
   Volume1,
+  Download,
+  AlertTriangle,
+  Sparkles,
+  TrendingUp,
+  Target,
 } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import { PLAYER_MAP } from '../data/players.ts';
 import {
+  BLUFF_CALLOUTS,
+  MAX_ACCELERATED_NOMINATIONS_PER_TEAM,
+  MIN_PURSE_SPEND_PCT,
+  MIN_SQUAD_FOR_QUALIFICATION,
   ROLE_LABELS,
   SET_LABELS,
   SOUNDBOARD_ITEMS,
@@ -44,9 +53,13 @@ import {
   getNextBidLakhs,
   type AuctionReaction,
   type AuctioneerMode,
+  type BluffCalloutId,
+  type BluffEvent,
   type CustomPlayerInput,
   type PlayerRole,
   type RoomState,
+  type SaleVoteChoice,
+  type SaleVoteSummary,
   type SoundboardEvent,
   type SoundboardId,
   type TeamCode,
@@ -54,13 +67,21 @@ import {
 } from '../shared/types.ts';
 import { getFranchisePersonality } from '../shared/franchiseAI.ts';
 import { evaluateLiveBidValue } from '../shared/tradeValuation.ts';
-import { evaluateTeamSquad } from '../utils/squadEvaluator.ts';
+import { evaluateTeamSquad, type SquadEvaluation } from '../utils/squadEvaluator.ts';
+import { downloadSquadCardPng } from '../utils/squadCardExport.ts';
+import {
+  getLastSaleBidCount,
+  getRivalPurseThreats,
+  getSquadGapInsight,
+  makeSaleKey,
+} from '../utils/auctionInsights.ts';
 import {
   isAudioMuted,
   isStadiumAmbienceOn,
   playBidSound,
   playBiddingWarSting,
   playGavelSoldSound,
+  playHeartbeatPulse,
   playReactionPop,
   playTickSound,
   playUnsoldSound,
@@ -102,6 +123,12 @@ import { SpendAnalyticsPanel } from './SpendAnalyticsPanel.tsx';
 import { HeadToHeadPanel } from './HeadToHeadPanel.tsx';
 import { loadWatchlist, saveWatchlist, type WatchlistMap } from '../utils/watchlist.ts';
 
+import type { GavelImpactEvent } from './Gavel3DEffect.tsx';
+
+const Gavel3DEffect = lazy(() =>
+  import('./Gavel3DEffect.tsx').then((m) => ({ default: m.Gavel3DEffect }))
+);
+
 const QUICK_REACTIONS = [
   { emoji: '🔥', label: 'Fire' },
   { emoji: '👏', label: 'Cheer' },
@@ -126,9 +153,11 @@ interface AuctionRoomViewProps {
   onStartAuction: () => void;
   onBid: (customAmountLakhs?: number) => void;
   onRtmDecision: (useRtm: boolean) => void;
+  onRtmHike?: (amountLakhs?: number, skipHike?: boolean) => void;
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
+  onSubmitNominations?: (nominatedUnsoldIds: string[]) => void;
   onStartAccelerated: (nominatedUnsoldIds?: string[]) => void;
   onStartSealedBid?: () => void;
   onSubmitSealedBid?: (amountLakhs: number) => void;
@@ -146,6 +175,10 @@ interface AuctionRoomViewProps {
   onSendReaction: (emoji: string, label: string) => void;
   activeSoundboard?: SoundboardEvent | null;
   onSendSoundboard?: (soundId: SoundboardId) => void;
+  activeBluff?: BluffEvent | null;
+  onSendBluff?: (bluffId: BluffCalloutId) => void;
+  saleVotes?: Record<string, SaleVoteSummary>;
+  onVoteSale?: (saleKey: string, vote: SaleVoteChoice) => void;
   onToggleRetentionPick?: (teamCode: TeamCode, playerId: string) => void;
   onLockRetentions?: () => void;
   onUndoLastLot?: () => void;
@@ -190,9 +223,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   onStartAuction,
   onBid,
   onRtmDecision,
+  onRtmHike,
   onPause,
   onResume,
   onSkip,
+  onSubmitNominations,
   onStartAccelerated,
   onStartSealedBid,
   onSubmitSealedBid,
@@ -205,6 +240,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   onSendReaction,
   activeSoundboard = null,
   onSendSoundboard,
+  activeBluff = null,
+  onSendBluff,
+  saleVotes = {},
+  onVoteSale,
   onToggleRetentionPick,
   onLockRetentions,
   onUndoLastLot,
@@ -227,6 +266,8 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [watchlist, setWatchlist] = useState<WatchlistMap>(() => loadWatchlist(room.roomId));
   const [sbCooldownUntil, setSbCooldownUntil] = useState(0);
+  const [bluffCooldownUntil, setBluffCooldownUntil] = useState(0);
+  const [mySaleVotes, setMySaleVotes] = useState<Record<string, SaleVoteChoice>>({});
   const [bidPulseKey, setBidPulseKey] = useState(0);
   const [selectedUnsoldIds, setSelectedUnsoldIds] = useState<string[]>([]);
   const [showLobbyCustom, setShowLobbyCustom] = useState(false);
@@ -242,6 +283,28 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   useEffect(() => {
     setWatchlist(loadWatchlist(room.roomId));
   }, [room.roomId]);
+
+  const [gavelImpact, setGavelImpact] = useState<{
+    key: number;
+    kind: 'hit1' | 'hit2' | 'break';
+  } | null>(null);
+
+  useEffect(() => {
+    void import('./Gavel3DEffect.tsx');
+  }, []);
+
+  const handleGavelImpact = useCallback((evt: GavelImpactEvent) => {
+    setGavelImpact({
+      key: Date.now(),
+      kind: evt.hit === 1 ? 'hit1' : evt.hit === 2 ? 'hit2' : 'break',
+    });
+  }, []);
+
+  useEffect(() => {
+    if (room.phase !== 'SOLD' && room.phase !== 'UNSOLD') {
+      setGavelImpact(null);
+    }
+  }, [room.phase, room.lastSale?.player.id]);
 
   const handleToggleWatchlist = (playerId: string) => {
     setWatchlist((prev) => {
@@ -268,6 +331,51 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     if (Date.now() < sbCooldownUntil) return;
     setSbCooldownUntil(Date.now() + 5000);
     onSendSoundboard(soundId);
+  };
+
+  const handleTriggerBluff = (bluffId: BluffCalloutId) => {
+    if (!onSendBluff) return;
+    if (Date.now() < bluffCooldownUntil) return;
+    if (room.phase !== 'LIVE' || !room.currentBidderTeam) return;
+    setBluffCooldownUntil(Date.now() + 6000);
+    onSendBluff(bluffId);
+  };
+
+  const handleVoteSaleLocal = (saleKey: string, vote: SaleVoteChoice) => {
+    setMySaleVotes((prev) => ({ ...prev, [saleKey]: vote }));
+    onVoteSale?.(saleKey, vote);
+  };
+
+  const [copiedInspectorReport, setCopiedInspectorReport] = useState(false);
+
+  const handleCopyInspectorReport = (entry: { team: TeamSlotState; eval: SquadEvaluation }) => {
+    if (!entry) return;
+    const f = FRANCHISE_MAP[entry.team.teamCode];
+    const ev = entry.eval;
+    const text = [
+      `🏏 BIDCAMP SCOUT APPRAISAL: ${f.name} (${entry.team.teamCode})`,
+      `🏆 Persona: ${ev.personaTitle} · Grade: ${ev.grade} (${ev.gradeTierLabel}) · Score: ${ev.overallScore}/100`,
+      `🏁 Projected Finish: ${ev.projectedFinish} · Odds: ${ev.titleOdds} (Win Rate: ${ev.winProbability}%)`,
+      `💼 Purse Spent: ${formatLakhsToCrores(ev.spentLakhs)} (Remaining: ${formatLakhsToCrores(entry.team.purseLakhs)})`,
+      '',
+      `🎙️ Scout Verdict:`,
+      ev.scoutVerdict,
+      '',
+      `📊 Core Ratings: Batting ${ev.battingRating}/99 | Bowling ${ev.bowlingRating}/99 | Balance ${ev.balanceScore}/100`,
+      '',
+      `🏏 Optimal Playing XI (${ev.playingXI.length}/11 Starters):`,
+      ...ev.playingXI.map((p, i) => `${i + 1}. ${p.name} (${p.role} · ${p.rating} OVR) — ${formatLakhsToCrores(p.priceLakhs)}`),
+      ev.vacantSlots.length > 0 ? `⚠️ Vacancies: ${ev.vacantSlots.length} starting spots open` : '',
+      '',
+      'Generated with BidCamp · by Subba Kishan Addagalla'
+    ].filter(Boolean).join('\n');
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        setCopiedInspectorReport(true);
+        setTimeout(() => setCopiedInspectorReport(false), 2200);
+      }).catch(() => {});
+    }
   };
 
   const upNextPlayerId = room.queueIds[room.currentPlayerIndex + 1] ?? null;
@@ -439,10 +547,13 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     if (
       room.phase === 'LIVE' &&
       room.timerRemainingSec > 0 &&
-      room.timerRemainingSec <= 3 &&
+      room.timerRemainingSec <= 5 &&
       room.timerRemainingSec !== prevTimerRef.current
     ) {
-      playTickSound();
+      if (room.timerRemainingSec <= 3) {
+        playTickSound();
+      }
+      playHeartbeatPulse();
       if (voiceOn) {
         if (room.timerRemainingSec === 3) speakGoingOnce();
         else if (room.timerRemainingSec === 1) speakGoingTwice();
@@ -1420,39 +1531,84 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     );
   }
 
-  // ==================== ROUND BREAK (ACCELERATED) ====================
+  // ==================== ROUND BREAK (ACCELERATED NOMINATION SHEET) ====================
   if (room.phase === 'ROUND_BREAK') {
+    const passNumber = (room.acceleratedPass ?? 0) + 1;
+    const allNominationsMap = room.acceleratedNominations ?? {};
+    const mySubmittedNoms = myTeam ? allNominationsMap[myTeam.teamCode] ?? [] : [];
+    const atRiskTeams = room.settings.enforceMin18Rule
+      ? room.teams.filter((t) => t.players.length < MIN_SQUAD_FOR_QUALIFICATION)
+      : [];
+
+    const teamNomsForPlayer = (playerId: string) =>
+      Object.entries(allNominationsMap)
+        .filter(([, ids]) => ids?.includes(playerId))
+        .map(([code]) => code as TeamCode);
+
     const toggleUnsold = (id: string) => {
       setSelectedUnsoldIds((prev) =>
         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
       );
     };
 
+    const toggleTeamNomination = (id: string) => {
+      if (!myTeam || !onSubmitNominations) return;
+      const already = mySubmittedNoms.includes(id);
+      if (!already && mySubmittedNoms.length >= MAX_ACCELERATED_NOMINATIONS_PER_TEAM) return;
+      const next = already
+        ? mySubmittedNoms.filter((x) => x !== id)
+        : [...mySubmittedNoms, id];
+      onSubmitNominations(next);
+    };
+
+    const totalUniqueNominated = new Set([
+      ...selectedUnsoldIds,
+      ...Object.values(allNominationsMap).flat(),
+    ]).size;
+
     const resolveUnsold = (id: string) =>
       PLAYER_MAP[id] || room.customPlayers.find((p) => p.id === id) || null;
 
     return (
-      <main className="mx-auto max-w-[820px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12 md:pb-20">
+      <main className="mx-auto max-w-[880px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12 md:pb-20">
         <div className="rounded-2xl border border-line bg-surface p-6 sm:p-10">
           <div className="text-center">
-            <div className="text-xs font-semibold text-accent-text">Main Pool Complete</div>
-            <h1 className="font-display mt-2 text-4xl font-bold text-ink">
+            <div className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent-text">
+              <span>Accelerated Pass {passNumber} of 2</span>
+              <span aria-hidden="true">·</span>
+              <span>Team Nomination Sheet</span>
+            </div>
+            <h1 className="font-display mt-3 text-4xl font-bold text-ink">
               Accelerated Unsold Round
             </h1>
-            <p className="mt-3 text-sm text-muted">
+            <p className="mt-2 text-sm text-muted">
               <span className="tabular-nums font-mono font-semibold text-ink">
                 {room.unsoldIds.length}
               </span>{' '}
-              unsold player{room.unsoldIds.length === 1 ? '' : 's'} can return to the table.
-              {isHost && ' Pick the players you want to bring back.'}
+              unsold player{room.unsoldIds.length === 1 ? '' : 's'} available.
+              {myTeam
+                ? ` Pick up to ${MAX_ACCELERATED_NOMINATIONS_PER_TEAM} players on ${myTeam.teamCode}'s wishlist.`
+                : ' Teams are submitting their nomination sheets.'}
             </p>
           </div>
 
+          {atRiskTeams.length > 0 && (
+            <div className="mt-5 rounded-xl border border-crimson/35 bg-crimson-soft px-4 py-3 text-xs text-crimson-strong">
+              <strong>Min-{MIN_SQUAD_FOR_QUALIFICATION} DQ Warning:</strong>{' '}
+              {atRiskTeams.map((t) => `${t.teamCode} (${t.players.length}/18)`).join(' · ')} must complete at least {MIN_SQUAD_FOR_QUALIFICATION} players before the auction ends.
+            </div>
+          )}
+
           {room.unsoldIds.length > 0 && (
-            <div className="mt-6 max-h-72 overflow-y-auto rounded-xl bg-canvas p-3">
-              {isHost && (
-                <div className="mb-2 flex items-center justify-between px-2 text-xs text-muted">
-                  <span>{selectedUnsoldIds.length} selected</span>
+            <div className="mt-6 max-h-80 overflow-y-auto rounded-xl bg-canvas p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-muted">
+                <span>
+                  {myTeam
+                    ? `${myTeam.teamCode} wishlist: ${mySubmittedNoms.length}/${MAX_ACCELERATED_NOMINATIONS_PER_TEAM}`
+                    : `${totalUniqueNominated} unique nominated`}
+                  {isHost ? ` · Host queue: ${selectedUnsoldIds.length}` : ''}
+                </span>
+                {isHost && (
                   <div className="flex gap-3">
                     <button
                       type="button"
@@ -1469,21 +1625,24 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                       Clear
                     </button>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {room.unsoldIds.map((id) => {
                   const p = resolveUnsold(id);
                   if (!p) return null;
-                  const checked = selectedUnsoldIds.includes(id);
+                  const hostChecked = selectedUnsoldIds.includes(id);
+                  const myWish = mySubmittedNoms.includes(id);
+                  const nominators = teamNomsForPlayer(id);
+                  const wishlistFull =
+                    !myWish && mySubmittedNoms.length >= MAX_ACCELERATED_NOMINATIONS_PER_TEAM;
+
                   return (
-                    <label
+                    <div
                       key={id}
                       className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-                        isHost ? 'cursor-pointer' : ''
-                      } ${
-                        checked
-                          ? 'border-accent bg-accent-soft text-ink'
+                        myWish || hostChecked || nominators.length > 0
+                          ? 'border-accent/50 bg-accent-soft/60 text-ink'
                           : 'border-line bg-surface text-muted'
                       }`}
                     >
@@ -1491,17 +1650,41 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         {isHost && (
                           <input
                             type="checkbox"
-                            checked={checked}
+                            checked={hostChecked}
                             onChange={() => toggleUnsold(id)}
-                            className="h-3.5 w-3.5 accent-accent"
+                            className="h-3.5 w-3.5 cursor-pointer accent-accent"
+                            title="Include in host accelerated queue"
                           />
                         )}
-                        <span className="truncate font-semibold">{p.name}</span>
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold">{p.name}</div>
+                          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                            <span className="font-mono text-muted">
+                              {p.role} · {formatLakhsToCrores(p.basePriceLakhs)}
+                            </span>
+                            {nominators.length > 0 && (
+                              <span className="rounded bg-gold/20 px-1 font-mono font-bold text-gold">
+                                {nominators.join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <span className="shrink-0 font-mono text-[11px]">
-                        {p.role} · {formatLakhsToCrores(p.basePriceLakhs)}
-                      </span>
-                    </label>
+                      {myTeam && onSubmitNominations && (
+                        <button
+                          type="button"
+                          disabled={wishlistFull}
+                          onClick={() => toggleTeamNomination(id)}
+                          className={`cursor-pointer shrink-0 rounded-md px-2 py-1 text-[10px] font-bold transition-colors disabled:opacity-35 ${
+                            myWish
+                              ? 'bg-accent text-accent-ink'
+                              : 'border border-input-line bg-surface text-ink hover:bg-subtle'
+                          }`}
+                        >
+                          {myWish ? 'Nominated' : '+ Nominate'}
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -1513,11 +1696,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               <>
                 <button
                   type="button"
-                  disabled={selectedUnsoldIds.length === 0}
+                  disabled={totalUniqueNominated === 0}
                   onClick={() => onStartAccelerated(selectedUnsoldIds)}
                   className="cursor-pointer rounded-xl bg-accent px-6 py-3 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-40"
                 >
-                  Start Accelerated Round ({selectedUnsoldIds.length})
+                  Start Accelerated Pass {passNumber} ({totalUniqueNominated})
                 </button>
                 <button
                   type="button"
@@ -1528,7 +1711,9 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 </button>
               </>
             ) : (
-              <p className="text-sm font-medium text-accent-text">Waiting for host decision...</p>
+              <p className="text-sm font-medium text-accent-text">
+                Waiting for host to launch Accelerated Pass {passNumber}...
+              </p>
             )}
           </div>
         </div>
@@ -2207,137 +2392,491 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           </div>
 
           {/* Squad Inspector & Playing XI Breakdown */}
-          {activeEntry && (
-            <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface lg:col-span-5">
-              <div
-                className="flex items-center justify-between gap-3 border-b border-subtle p-5 sm:px-6"
-                style={{
-                  background: `linear-gradient(120deg, ${hexToRgba(FRANCHISE_MAP[activeEntry.team.teamCode].primaryColor, 0.16)} 0%, transparent 72%)`,
-                }}
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <TeamCrest teamCode={activeEntry.team.teamCode} size="md" />
-                  <div className="min-w-0">
-                    <h3 className="font-display truncate text-2xl font-bold text-ink">
-                      {FRANCHISE_MAP[activeEntry.team.teamCode].name}
-                    </h3>
-                    <div className="text-xs text-muted">
-                      Best XI ({activeEntry.eval.playingXI.length}/11) · {activeEntry.team.managerName}
+          {activeEntry && (() => {
+            const franchise = FRANCHISE_MAP[activeEntry.team.teamCode];
+            const ev = activeEntry.eval;
+            const topBuy = ev.topBuy;
+            const unspentPct = Math.round((activeEntry.team.purseLakhs / activeEntry.team.initialPurseLakhs) * 100);
+            const rankIndex = rankings.findIndex((r) => r.team.teamCode === activeEntry.team.teamCode);
+            const rank = rankIndex >= 0 ? rankIndex + 1 : 1;
+            const gradeSealStyle =
+              ev.grade === 'A+' || ev.grade === 'A'
+                ? 'border-gold/60 bg-gold/15 text-gold shadow-[0_0_24px_rgba(245,197,91,0.3)]'
+                : ev.grade === 'B+' || ev.grade === 'B'
+                  ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300 shadow-[0_0_24px_rgba(0,240,255,0.25)]'
+                  : ev.grade === 'C+' || ev.grade === 'C'
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                    : ev.grade === 'DQ'
+                      ? 'border-crimson bg-crimson-soft text-crimson-strong animate-pulse'
+                      : 'border-rose-400/60 bg-rose-500/15 text-rose-300';
+
+            return (
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface lg:col-span-5 shadow-2xl">
+                {/* 1. PRESTIGE FRANCHISE HERO HEADER */}
+                <div
+                  className="relative overflow-hidden border-b border-subtle p-5 sm:px-6"
+                  style={{
+                    background: `linear-gradient(135deg, ${hexToRgba(franchise.primaryColor, 0.28)} 0%, rgba(13,18,31,0.92) 55%, rgba(6,9,15,0.98) 100%)`,
+                  }}
+                >
+                  <div className="relative z-10 flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <TeamCrest
+                        teamCode={activeEntry.team.teamCode}
+                        size="md"
+                        className="ring-2 ring-white/20 shadow-lg"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display truncate text-2xl sm:text-3xl font-bold tracking-wide text-ink">
+                            {franchise.name}
+                          </h3>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                          <span>
+                            Best XI (
+                            <strong className="text-white font-mono">
+                              {ev.playingXI.length}/11
+                            </strong>
+                            )
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Manager: <strong className="text-ink">{activeEntry.team.managerName}</strong>
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-black/40 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
+                            🎯 {ev.styleProfile}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-mono font-medium text-muted">
+                            Rank #{rank}/{rankings.length}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Franchise Honor Grade Seal */}
+                    <div className="shrink-0 text-center">
+                      <div
+                        className={`flex h-20 w-20 flex-col items-center justify-center rounded-2xl border ${gradeSealStyle} backdrop-blur-md`}
+                      >
+                        <div className="font-display text-4xl font-extrabold leading-none tracking-tight">
+                          {ev.grade}
+                        </div>
+                        <div className="mt-1 font-mono text-[10px] font-bold tracking-wider uppercase">
+                          Score {ev.overallScore}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 text-[10px] font-bold tracking-widest uppercase text-muted">
+                        {ev.gradeTierLabel}
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
-                  {activeEntry.eval.disqualified ? (
-                    <span className="font-mono text-sm font-bold text-crimson">DQ</span>
-                  ) : (
-                    <>
-                      <div className="font-display text-3xl font-bold leading-none tabular-nums text-gold">
-                        {activeEntry.eval.grade}
+
+                <div className="space-y-5 p-5 sm:p-6">
+                  {/* Disqualification Banner if active */}
+                  {ev.disqualified && (
+                    <div className="rounded-xl border border-crimson/40 bg-crimson-soft p-4 text-xs">
+                      <div className="flex items-center gap-2 font-bold text-crimson-strong">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span>DISQUALIFIED UNDER IPL TOURNAMENT RULES</span>
                       </div>
-                      <div className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">
-                        Score {activeEntry.eval.overallScore}
-                      </div>
-                    </>
+                      <p className="mt-1 text-muted">
+                        Franchise contracted {activeEntry.team.players.length} players out of the mandatory {ev.minRequiredPlayers} minimum squad threshold.
+                      </p>
+                    </div>
                   )}
-                </div>
-              </div>
 
-              <div className="p-5 sm:p-6">
-                {activeEntry.eval.disqualified && (
-                  <div className="mb-4 rounded-xl bg-crimson-soft px-4 py-3 text-xs font-medium text-crimson-strong">
-                    Disqualified: minimum 18 players required at the end of the auction (
-                    {activeEntry.team.players.length}/18 signed).
-                  </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { label: 'Batting', val: activeEntry.eval.battingRating, bar: 'bg-accent' },
-                    { label: 'Bowling', val: activeEntry.eval.bowlingRating, bar: 'bg-sky-400' },
-                    { label: 'Balance', val: activeEntry.eval.balanceScore, bar: 'bg-gold' },
-                  ].map((m) => (
-                    <div key={m.label} className="rounded-xl border border-subtle bg-canvas p-3">
-                      <div className="text-[11px] text-muted">{m.label}</div>
-                      <div className="tabular-nums mt-0.5 font-mono text-xl font-bold text-ink">
-                        {m.val}
+                  {/* 2. DYNAMIC CRICKET PERSONA & PREDICTIVE RESULTS WIRE */}
+                  <div className="rounded-2xl border border-white/10 bg-canvas/80 p-4 shadow-inner">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent/20 text-accent-text text-xs">
+                          ⚡
+                        </span>
+                        <span className="font-display text-lg sm:text-xl font-bold tracking-wider text-accent-text">
+                          {ev.personaTitle}
+                        </span>
                       </div>
-                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-subtle">
-                        <div
-                          className={`h-full rounded-full ${m.bar}`}
-                          style={{ width: `${Math.max(0, Math.min(100, m.val))}%` }}
-                        />
+                      <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                        Season Projection
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl bg-surface p-2.5 border border-white/5">
+                        <div className="text-[10px] font-medium text-muted">Projected Finish</div>
+                        <div className="mt-1 font-display text-base sm:text-lg font-bold text-white truncate">
+                          {ev.projectedFinish.split(' ')[0]} {ev.projectedFinish.split(' ')[1] ?? ''}
+                        </div>
+                        <div className="text-[9px] text-slate-400 truncate">
+                          {ev.projectedFinish.includes('(') ? ev.projectedFinish.slice(ev.projectedFinish.indexOf('(')) : ''}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-surface p-2.5 border border-white/5">
+                        <div className="text-[10px] font-medium text-muted">Title Odds</div>
+                        <div className="mt-1 font-mono text-sm sm:text-base font-bold text-gold truncate">
+                          {ev.titleOdds.split(' ')[0]}
+                        </div>
+                        <div className="text-[9px] text-slate-400 truncate">
+                          {ev.titleOdds.slice(ev.titleOdds.indexOf(' ') + 1)}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-surface p-2.5 border border-white/5">
+                        <div className="text-[10px] font-medium text-muted">Win Probability</div>
+                        <div className="mt-1 font-mono text-sm sm:text-base font-bold text-accent-text">
+                          {ev.winProbability}%
+                        </div>
+                        <div className="text-[9px] text-slate-400">Matchday simulated</div>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  </div>
 
-                <div className="mt-5">
-                  <h4 className="text-xs font-semibold text-muted">Optimal Playing XI</h4>
-                  {activeEntry.eval.playingXI.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted">No players acquired.</p>
-                  ) : (
-                    <ul className="mt-2 divide-y divide-divider text-sm">
-                      {activeEntry.eval.playingXI.map((p, idx) => (
-                        <li key={p.playerId} className="flex items-center justify-between py-2">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="tabular-nums w-5 font-mono text-xs text-muted">
-                              {idx + 1}.
-                            </span>
-                            <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
-                            <span className="truncate font-semibold text-ink">{p.name}</span>
-                            {p.overseas && (
-                              <span className="text-[10px] font-semibold text-gold">OS</span>
+                  {/* 3. AUCTIONEER'S SCOUT VERDICT (Attractive Words) */}
+                  <div className="relative overflow-hidden rounded-2xl border border-accent/25 bg-accent-soft/40 p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent-text">
+                        <Sparkles className="h-4 w-4" />
+                        <span>Auctioneer's Scout Verdict</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-muted">Live Appraisal</span>
+                    </div>
+                    <p className="mt-2 text-xs sm:text-sm text-ink-soft leading-relaxed">
+                      {ev.scoutVerdict}
+                    </p>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 pt-3 border-t border-accent/15 text-xs">
+                      {topBuy && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1 text-slate-300">
+                          <Crown className="h-3.5 w-3.5 text-gold" />
+                          <span>Anchor:</span>
+                          <strong className="text-white">{topBuy.name}</strong>
+                          <span className="font-mono text-gold font-semibold">({formatLakhsToCrores(topBuy.priceLakhs)})</span>
+                        </div>
+                      )}
+                      <div className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1 text-slate-300">
+                        <span>💰 War Chest:</span>
+                        <strong className="font-mono text-emerald-300 font-semibold">{formatLakhsToCrores(activeEntry.team.purseLakhs)}</strong>
+                        <span className="text-[10px] text-muted">({unspentPct}% unspent)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4. FOUR PERFORMANCE PILLARS (Attractive Results) */}
+                  <div>
+                    <div className="mb-2.5 flex items-center justify-between text-xs font-semibold text-muted">
+                      <span>Core Squad Metrics</span>
+                      <span>Scale / 100</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {/* Batting */}
+                      <div className="rounded-xl border border-subtle bg-canvas p-3">
+                        <div className="flex items-center justify-between text-[11px] text-muted">
+                          <span>Batting</span>
+                          <span className={`text-[10px] font-bold ${ev.battingRating >= 70 ? 'text-emerald-400' : ev.battingRating >= 40 ? 'text-amber-400' : 'text-rose-400'}`}>
+                            {ev.battingRating >= 70 ? 'Lethal' : ev.battingRating >= 40 ? 'Moderate' : 'Critical Void'}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-xl font-bold tabular-nums text-ink">
+                          {ev.battingRating}
+                          <span className="text-xs text-muted font-normal">/99</span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                          <div
+                            className="h-full rounded-full bg-accent transition-all duration-500"
+                            style={{ width: `${Math.max(4, Math.min(100, ev.battingRating))}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Bowling */}
+                      <div className="rounded-xl border border-subtle bg-canvas p-3">
+                        <div className="flex items-center justify-between text-[11px] text-muted">
+                          <span>Bowling</span>
+                          <span className={`text-[10px] font-bold ${ev.bowlingRating >= 70 ? 'text-emerald-400' : ev.bowlingRating >= 40 ? 'text-amber-400' : 'text-rose-400'}`}>
+                            {ev.bowlingRating >= 70 ? 'Lockdown' : ev.bowlingRating >= 40 ? 'Steady' : 'Absent'}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-xl font-bold tabular-nums text-ink">
+                          {ev.bowlingRating}
+                          <span className="text-xs text-muted font-normal">/99</span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                          <div
+                            className="h-full rounded-full bg-sky-400 transition-all duration-500"
+                            style={{ width: `${Math.max(4, Math.min(100, ev.bowlingRating))}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Balance */}
+                      <div className="rounded-xl border border-subtle bg-canvas p-3">
+                        <div className="flex items-center justify-between text-[11px] text-muted">
+                          <span>Balance</span>
+                          <span className={`text-[10px] font-bold ${ev.balanceScore >= 75 ? 'text-emerald-400' : ev.balanceScore >= 50 ? 'text-amber-400' : 'text-rose-400'}`}>
+                            {ev.balanceScore >= 75 ? 'Symmetrical' : ev.balanceScore >= 50 ? 'Flexible' : 'Unstable'}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-xl font-bold tabular-nums text-ink">
+                          {ev.balanceScore}
+                          <span className="text-xs text-muted font-normal">/100</span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                          <div
+                            className="h-full rounded-full bg-gold transition-all duration-500"
+                            style={{ width: `${Math.max(4, Math.min(100, ev.balanceScore))}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Purse Efficiency + 75% Floor Check */}
+                      <div className="rounded-xl border border-subtle bg-canvas p-3">
+                        <div className="flex items-center justify-between text-[11px] text-muted">
+                          <span>Spent</span>
+                          <span className={`text-[10px] font-bold ${ev.underMinSpend ? 'text-rose-400' : 'text-emerald-400'}`}>
+                            {ev.spentPct}% {ev.underMinSpend ? `(<${MIN_PURSE_SPEND_PCT}%)` : 'OK'}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-base font-bold tabular-nums text-ink truncate">
+                          {formatLakhsToCrores(ev.spentLakhs)}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-muted truncate">
+                          {ev.underMinSpend
+                            ? `Need ${formatLakhsToCrores(ev.unspentPenaltyLakhs)} more`
+                            : `Avg ${formatLakhsToCrores(ev.avgPriceLakhs)} / player`}
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${ev.underMinSpend ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                            style={{ width: `${Math.min(100, Math.round((ev.spentLakhs / activeEntry.team.initialPurseLakhs) * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 5. OPTIMAL PLAYING XI WITH INTERACTIVE VACANCIES */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 pb-2">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted">
+                          Optimal Playing XI
+                        </h4>
+                        <span className="rounded-md bg-accent-soft px-2 py-0.5 font-mono text-xs font-semibold text-accent-text">
+                          {ev.playingXI.length} / 11 Slots Filled
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-muted">
+                        Overseas: <strong className="text-gold font-mono">{ev.counts.overseas} / 4</strong>
+                      </span>
+                    </div>
+
+                    {ev.playingXI.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">
+                        No players acquired during the auction.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {ev.playingXI.map((p, idx) => {
+                          const isCornerstone = topBuy && p.playerId === topBuy.playerId && p.rating >= 88;
+                          const roleBadgeCls =
+                            p.role === 'BAT'
+                              ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                              : p.role === 'WK'
+                                ? 'border-sky-500/30 bg-sky-500/15 text-sky-300'
+                                : p.role === 'AR'
+                                  ? 'border-gold/30 bg-gold/15 text-gold'
+                                  : 'border-rose-500/30 bg-rose-500/15 text-rose-300';
+
+                          return (
+                            <div
+                              key={p.playerId}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas/70 px-3 py-2 transition-colors hover:border-white/20"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span className="w-5 shrink-0 text-center font-mono text-xs font-bold text-muted tabular-nums">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="truncate font-semibold text-ink text-sm">
+                                      {p.name}
+                                    </span>
+                                    {p.overseas && (
+                                      <span className="rounded bg-gold/25 px-1 py-0.2 text-[9px] font-bold text-gold">
+                                        OS
+                                      </span>
+                                    )}
+                                    {isCornerstone && (
+                                      <span className="hidden sm:inline-flex items-center gap-1 rounded bg-gold/20 px-1.5 py-0.2 text-[9px] font-bold text-gold">
+                                        👑 Cornerstone
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2.5 text-xs">
+                                <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${roleBadgeCls}`}>
+                                  {ROLE_LABELS[p.role]}
+                                </span>
+                                <span className="font-mono text-[11px] font-semibold text-slate-300">
+                                  ★ {p.rating}
+                                </span>
+                                <span className="font-mono font-bold text-accent-text tabular-nums">
+                                  {formatLakhsToCrores(p.priceLakhs)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {/* Ghost Vacancy Slots (if fewer than 11 players) */}
+                        {ev.vacantSlots.length > 0 && (
+                          <div className="pt-1 space-y-1.5">
+                            {ev.vacantSlots.slice(0, 4).map((v) => (
+                              <div
+                                key={v.slotNumber}
+                                className="flex items-center justify-between rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2 text-slate-400">
+                                  <span className="w-5 font-mono text-xs font-semibold tabular-nums text-slate-500">
+                                    {String(v.slotNumber).padStart(2, '0')}
+                                  </span>
+                                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/5 text-[11px] text-slate-400">
+                                    +
+                                  </span>
+                                  <span className="font-medium text-slate-300">
+                                    {v.label}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[10px] uppercase font-bold text-rose-400/80 bg-rose-500/10 px-2 py-0.5 rounded">
+                                  Vacant Spot
+                                </span>
+                              </div>
+                            ))}
+                            {ev.vacantSlots.length > 4 && (
+                              <div className="rounded-xl border border-dashed border-white/10 bg-black/20 p-2 text-center text-xs text-muted">
+                                + {ev.vacantSlots.length - 4} more starting positions needed to reach full XI
+                              </div>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-center gap-3 text-xs">
-                            <span className="text-muted">{p.role}</span>
-                            <span className="tabular-nums font-mono font-semibold text-accent-text">
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 6. BENCH SQUAD (if any) */}
+                  {ev.bench.length > 0 && (
+                    <div className="border-t border-subtle pt-4">
+                      <div className="flex items-center justify-between text-xs font-semibold text-muted mb-2">
+                        <span>Bench Reserves ({ev.bench.length} Players)</span>
+                        <span>Depth</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {ev.bench.map((p) => (
+                          <div
+                            key={p.playerId}
+                            className="flex items-center justify-between rounded-lg bg-canvas px-2.5 py-1.5 text-xs border border-white/5"
+                          >
+                            <span className="truncate text-ink font-medium">
+                              {p.name} <span className="text-[10px] text-muted">({p.role})</span>
+                            </span>
+                            <span className="font-mono text-accent-text text-[11px]">
                               {formatLakhsToCrores(p.priceLakhs)}
                             </span>
                           </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {activeEntry.eval.bench.length > 0 && (
-                  <div className="mt-5 border-t border-subtle pt-4">
-                    <h4 className="text-xs font-semibold text-muted">
-                      Bench ({activeEntry.eval.bench.length})
-                    </h4>
-                    <div className="mt-2 space-y-1 text-xs text-muted">
-                      {activeEntry.eval.bench.map((p) => (
-                        <div key={p.playerId} className="flex justify-between">
-                          <span className="text-ink">
-                            {p.name} · {p.role}
-                          </span>
-                          <span className="tabular-nums font-mono">
-                            {formatLakhsToCrores(p.priceLakhs)}
-                          </span>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {(activeEntry.eval.strengths.length > 0 || activeEntry.eval.gaps.length > 0) && (
-                  <div className="mt-5 space-y-1.5 border-t border-subtle pt-4 text-xs">
-                    {activeEntry.eval.strengths.map((s) => (
-                      <div key={s} className="font-medium text-accent-text">
-                        + {s}
+                  {/* 7. STRUCTURED TACTICAL HIGHLIGHTS (Attractive Strengths & Critical Fixes) */}
+                  {ev.tacticalHighlights.length > 0 && (
+                    <div className="border-t border-subtle pt-4 space-y-2">
+                      <div className="text-xs font-bold uppercase tracking-wider text-muted">
+                        Tactical Intelligence & Priority Fixes
                       </div>
-                    ))}
-                    {activeEntry.eval.gaps.map((g) => (
-                      <div key={g} className="font-medium text-gold">
-                        − {g}
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {ev.tacticalHighlights.map((th) => (
+                          <div
+                            key={th.tag}
+                            className={`rounded-xl border p-3 ${
+                              th.type === 'critical'
+                                ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                                : th.type === 'strength'
+                                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-gold/35 bg-gold/10 text-gold'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-bold tracking-wider uppercase opacity-90">
+                                {th.tag}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-xs font-bold text-white">
+                              {th.title}
+                            </div>
+                            <div className="mt-1 text-[11px] leading-relaxed opacity-85 text-slate-300">
+                              {th.detail}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    </div>
+                  )}
+
+                  {/* 8. INTERACTIVE ACTION TOOLBAR */}
+                  <div className="flex flex-wrap items-center gap-2.5 border-t border-subtle pt-4">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyInspectorReport(activeEntry)}
+                      className={`cursor-pointer flex-1 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+                        copiedInspectorReport
+                          ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                          : 'border border-white/15 bg-white/5 text-ink hover:bg-white/10'
+                      }`}
+                    >
+                      {copiedInspectorReport ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          <span>Scout Report Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" />
+                          <span>Copy Scout Report</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadSquadCardPng(
+                          activeEntry.team,
+                          rank,
+                          rankings.length,
+                          room.roomName,
+                          undefined,
+                          room.settings.enforceMin18Rule
+                        )
+                      }
+                      className="cursor-pointer inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 text-xs font-bold text-accent-ink hover:bg-accent-hover active:scale-95 transition-colors"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>Download Squad Card</span>
+                    </button>
                   </div>
-                )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Bidding War Highlight Reel & Manager Badges */}
@@ -2518,6 +3057,13 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       ? Math.max(0, Math.min(100, (room.timerRemainingSec / room.settings.timerSeconds) * 100))
       : 0;
   const timerUrgent = room.phase === 'LIVE' && room.timerRemainingSec <= 3;
+  const timerTension = room.phase === 'LIVE' && room.timerRemainingSec > 0 && room.timerRemainingSec <= 5;
+  const tensionLabel =
+    room.timerRemainingSec <= 1
+      ? 'FINAL CALL!'
+      : room.timerRemainingSec <= 3
+        ? 'GOING TWICE…'
+        : 'GOING ONCE…';
 
   const currentSetLabel = currentPlayer
     ? room.acceleratedStarted
@@ -2540,6 +3086,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       break;
     }
   }
+
+  const lastSaleBidCount = getLastSaleBidCount(room.bidLog);
+  const activeSaleKey = room.lastSale ? makeSaleKey(room.lastSale) : null;
+  const squadGap = getSquadGapInsight(myTeam, currentPlayer);
+  const rivalThreats = getRivalPurseThreats(
+    room,
+    myTeam?.teamCode ?? null,
+    currentPlayer,
+    nextBidLakhs
+  );
 
   const userHoldsBid =
     myTeam !== null &&
@@ -2568,6 +3124,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         onSendReaction={onSendReaction}
         onBid={onBid}
         onRtmDecision={onRtmDecision}
+        onRtmHike={onRtmHike}
         onPause={onPause}
         onResume={onResume}
         onSkip={onSkip}
@@ -2580,6 +3137,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         onToggleWatchlist={handleToggleWatchlist}
         activeSoundboard={activeSoundboard}
         onSendSoundboard={onSendSoundboard ? handleTriggerSoundboard : undefined}
+        activeBluff={activeBluff}
+        onSendBluff={onSendBluff ? handleTriggerBluff : undefined}
+        squadGap={squadGap}
+        rivalThreats={rivalThreats}
         onUndoLastLot={onUndoLastLot}
         onOpenAnalytics={() => setAnalyticsOpen(true)}
         muted={muted}
@@ -2868,7 +3429,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               onSubmitSealedBid={onSubmitSealedBid ?? (() => {})}
             />
           ) : (
-          <section className="relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+          <section
+            data-gavel-target="desktop"
+            className={`relative overflow-hidden rounded-2xl border border-line bg-stage text-white shadow-[0_16px_40px_rgba(0,0,0,0.45)] transition-all duration-300 will-change-transform ${
+              timerTension ? 'bc-tension-stage' : ''
+            } ${
+              gavelImpact?.kind === 'hit1'
+                ? 'bc-card-slam-1'
+                : gavelImpact?.kind === 'hit2'
+                  ? 'bc-card-slam-2'
+                  : gavelImpact?.kind === 'break'
+                    ? 'bc-card-slam-break'
+                    : ''
+            }`}
+          >
             <div className="absolute inset-0 opacity-20">
               <img
                 src={CARD_CREST_BG}
@@ -2879,6 +3453,37 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               />
             </div>
             <div className="absolute inset-0 bg-gradient-to-br from-stage/82 via-stage/92 to-canvas" />
+
+            {room.phase === 'UNSOLD' && gavelImpact?.kind === 'break' && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 800 500"
+                preserveAspectRatio="none"
+                className="bc-crack-in pointer-events-none absolute inset-0 z-30 h-full w-full"
+              >
+                <g fill="none" stroke="rgba(254,226,226,0.88)" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="384" cy="210" r="14" fill="rgba(248,113,113,0.2)" stroke="rgba(255,255,255,0.92)" strokeWidth="2" />
+                  <path d="M384 210 L342 152 L286 98 L218 28" strokeWidth="2.4" />
+                  <path d="M342 152 L366 104 L378 34" strokeWidth="1.4" opacity="0.82" />
+                  <path d="M384 210 L446 164 L524 114 L646 48" strokeWidth="2.3" />
+                  <path d="M446 164 L512 186 L618 166 L764 192" strokeWidth="1.5" opacity="0.8" />
+                  <path d="M384 210 L464 252 L568 298 L724 388" strokeWidth="2.2" />
+                  <path d="M464 252 L448 322 L476 436" strokeWidth="1.35" opacity="0.78" />
+                  <path d="M384 210 L328 262 L248 334 L128 438" strokeWidth="2.4" />
+                  <path d="M328 262 L236 242 L116 268 L22 246" strokeWidth="1.45" opacity="0.82" />
+                  <path d="M384 210 L382 288 L352 384 L328 492" strokeWidth="2" />
+                  <path d="M384 210 L294 192 L176 146 L48 86" strokeWidth="1.6" opacity="0.78" />
+                  <path d="M328 262 L372 276 L424 256" strokeWidth="1.1" opacity="0.68" />
+                  <path d="M342 152 L422 146 L446 164" strokeWidth="1.1" opacity="0.68" />
+                </g>
+                <g fill="none" stroke="rgba(239,68,68,0.55)" strokeLinecap="round" strokeWidth="4.5" opacity="0.35">
+                  <path d="M384 210 L342 152 L286 98" />
+                  <path d="M384 210 L446 164 L524 114" />
+                  <path d="M384 210 L328 262 L248 334" />
+                  <path d="M384 210 L464 252 L568 298" />
+                </g>
+              </svg>
+            )}
 
             <div className="relative z-10 p-6 sm:p-8">
               {reactions.length > 0 && (
@@ -2923,6 +3528,33 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 </div>
               )}
 
+              {activeBluff && (
+                <div className="bc-bluff-pop mb-3 flex items-center justify-between gap-2 rounded-lg border border-rose-400/50 bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-100">
+                  <span>
+                    <strong className="text-white">
+                      {activeBluff.teamCode ?? activeBluff.senderName}
+                    </strong>{' '}
+                    to <strong className="text-stage-gold">{activeBluff.targetTeamCode}</strong>:
+                    &nbsp;&ldquo;{activeBluff.text}&rdquo;
+                  </span>
+                </div>
+              )}
+
+              {timerTension && (
+                <div
+                  key={`t-${room.timerRemainingSec <= 1 ? 'final' : room.timerRemainingSec <= 3 ? 'twice' : 'once'}`}
+                  className="bc-tension-banner mb-3 flex items-center justify-between gap-2 rounded-lg border border-crimson/65 bg-crimson/22 px-3.5 py-2 text-xs font-bold tracking-wider text-white"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Gavel className="h-4 w-4 text-stage-gold" />
+                    {tensionLabel}
+                  </span>
+                  <span className="font-mono tabular-nums text-stage-gold">
+                    {room.timerRemainingSec}s
+                  </span>
+                </div>
+              )}
+
               {activeTargetEntry && currentPlayer && (
                 <div
                   className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold ${
@@ -2955,7 +3587,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               )}
 
               {currentPlayer ? (
-                <>
+                <div key={currentPlayer.id} className="bc-swap-in">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex items-start gap-4 sm:gap-5">
                       <PlayerAvatar
@@ -2999,6 +3631,19 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             ? ` · ${currentPlayer.bowlingStyle}`
                             : ''}
                         </p>
+                        {squadGap && (
+                          <div
+                            className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                              squadGap.tone === 'need'
+                                ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-200'
+                                : squadGap.tone === 'warn'
+                                  ? 'border-crimson/55 bg-crimson/18 text-[#FFA4A4]'
+                                  : 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                            }`}
+                          >
+                            <span>{squadGap.text}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -3047,13 +3692,17 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                       </div>
                     </div>
                   </div>
-                </>
+                </div>
               ) : (
                 <div className="py-12 text-center text-stage-muted">Preparing next lot...</div>
               )}
 
               {/* Live Bid Bar + Timer */}
-              <div className="mt-6 rounded-xl bg-white/[0.08] p-5 backdrop-blur-sm">
+              <div
+                className={`mt-6 rounded-xl bg-white/[0.08] p-5 backdrop-blur-sm transition-shadow duration-200 ${
+                  timerUrgent ? 'bc-urgent-bar' : ''
+                }`}
+              >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="text-xs font-medium text-stage-muted">
@@ -3096,7 +3745,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     <div
                       className={`tabular-nums font-mono text-3xl font-semibold ${
                         timerUrgent
-                          ? 'text-crimson-strong'
+                          ? 'bc-urgent-pulse text-crimson-strong'
                           : room.timerRemainingSec <= 4 && room.phase === 'LIVE'
                             ? 'text-gold'
                             : 'text-white'
@@ -3174,96 +3823,240 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                           style={{ left: `${posPct}%` }}
                         />
                       </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-medium text-stage-muted">
+                        <span className={val.verdict === 'STEAL' ? 'text-stage-highlight' : ''}>Steal</span>
+                        <span className={val.verdict === 'FAIR' ? 'text-stage-gold' : ''}>Fair value</span>
+                        <span className={val.verdict === 'OVERPAY' ? 'text-[#FF8A8A]' : ''}>Overpay</span>
+                      </div>
                     </div>
                   );
                 })()}
+
+                {/* Rival Purse Threat Radar */}
+                {room.phase === 'LIVE' && rivalThreats.length > 0 && (
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-[11px]">
+                    <span className="font-semibold text-stage-muted">Watch out for:</span>
+                    {rivalThreats.map((rt) => (
+                      <span
+                        key={rt.teamCode}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/30 px-2.5 py-0.5 font-mono tabular-nums text-white"
+                      >
+                        <TeamCrest teamCode={rt.teamCode} size="xs" className="!h-3.5 !w-3.5 !rounded-sm" />
+                        <span className="font-bold">{rt.teamCode}</span>
+                        <span className="text-stage-gold">{formatLakhsToCrores(rt.purseLakhs)}</span>
+                        <span className="text-stage-muted">({rt.slotsNeeded} left)</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* RTM Decision Banner */}
-              {room.phase === 'RTM_DECISION' && room.pendingRtm && (
-                <div className="mt-5 flex flex-col gap-4 rounded-xl bg-gold/25 p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="text-xs font-semibold text-stage-gold">
-                      Right to Match · Previous Franchise · {room.pendingRtm.remainingSec}s left
-                    </div>
-                    <div className="font-display mt-1 text-2xl font-bold text-white">
-                      {FRANCHISE_MAP[room.pendingRtm.rtmTeam].name} can match{' '}
-                      {formatLakhsToCrores(room.pendingRtm.amountLakhs)} for{' '}
-                      {room.pendingRtm.player.name}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#E5E9E7]">
-                      Winning bid held by {FRANCHISE_MAP[room.pendingRtm.winningTeam].name}
-                    </div>
-                  </div>
+              {/* RTM 3-Stage Decision Banner (Real IPL One Final Hike Rule) */}
+              {room.phase === 'RTM_DECISION' && room.pendingRtm && (() => {
+                const rtm = room.pendingRtm;
+                const stage = rtm.stage ?? 'RTM_CALL';
+                const isRtmOwner = myTeam?.teamCode === rtm.rtmTeam;
+                const isWinningOwner = myTeam?.teamCode === rtm.winningTeam;
+                const stageTitle =
+                  stage === 'RTM_CALL'
+                    ? 'RTM Step 1/3 · Previous Franchise Call'
+                    : stage === 'FINAL_HIKE'
+                      ? 'RTM Step 2/3 · One Final Hike Window'
+                      : 'RTM Step 3/3 · Match Final Raised Price';
 
-                  {myTeam?.teamCode === room.pendingRtm.rtmTeam ? (
-                    <div className="flex shrink-0 flex-wrap gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => onRtmDecision(true)}
-                        className="cursor-pointer rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-[#050811] transition-colors hover:bg-gold-strong"
-                      >
-                        Use RTM Card
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRtmDecision(false)}
-                        className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
-                      >
-                        Pass
-                      </button>
+                return (
+                  <div className="mt-5 flex flex-col gap-4 rounded-xl border border-gold/40 bg-gold/20 p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-stage-gold">
+                        <span>{stageTitle}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{rtm.remainingSec}s left</span>
+                      </div>
+                      <div className="font-display mt-1 text-2xl font-bold text-white">
+                        {stage === 'FINAL_HIKE'
+                          ? `${FRANCHISE_MAP[rtm.winningTeam].name}: raise above ${formatLakhsToCrores(rtm.amountLakhs)}?`
+                          : `${FRANCHISE_MAP[rtm.rtmTeam].name} can match ${formatLakhsToCrores(rtm.amountLakhs)} for ${rtm.player.name}`}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#E5E9E7]">
+                        Winning bid held by {FRANCHISE_MAP[rtm.winningTeam].name}
+                        {rtm.hikeApplied
+                          ? ` · Hiked from ${formatLakhsToCrores(rtm.originalBidLakhs)}`
+                          : ''}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="shrink-0 text-xs font-medium text-stage-gold">
-                      Waiting on {room.pendingRtm.rtmTeam}...
-                    </div>
-                  )}
-                </div>
-              )}
 
-              {/* SOLD / UNSOLD Banner */}
-              {(room.phase === 'SOLD' || room.phase === 'UNSOLD') && room.lastSale && (
-                <div
-                  className={`animate-gavel-slam mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5 ${
-                    room.lastSale.status === 'SOLD'
-                      ? 'border-accent/35 bg-accent-soft'
-                      : 'border-crimson/35 bg-crimson-soft'
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <PlayerAvatar
-                      playerId={room.lastSale.player.id}
-                      name={room.lastSale.player.name}
-                      role={room.lastSale.player.role}
-                      size="lg"
-                    />
-                    {room.lastSale.teamCode ? (
-                      <TeamCrest teamCode={room.lastSale.teamCode} size="md" />
+                    {stage === 'RTM_CALL' || stage === 'FINAL_MATCH' ? (
+                      isRtmOwner ? (
+                        <div className="flex shrink-0 flex-wrap gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => onRtmDecision(true)}
+                            className="cursor-pointer rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-[#050811] transition-colors hover:bg-gold-strong"
+                          >
+                            {stage === 'RTM_CALL'
+                              ? 'Raise RTM Card'
+                              : `Match ${formatLakhsToCrores(rtm.amountLakhs)}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRtmDecision(false)}
+                            className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
+                          >
+                            {stage === 'RTM_CALL' ? 'Pass' : 'Walk Away'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="shrink-0 text-xs font-medium text-stage-gold">
+                          Waiting on {rtm.rtmTeam}...
+                        </div>
+                      )
+                    ) : isWinningOwner ? (
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {[50, 100, 200].map((bump) => (
+                          <button
+                            key={bump}
+                            type="button"
+                            onClick={() => onRtmHike?.(rtm.amountLakhs + bump, false)}
+                            className="cursor-pointer rounded-xl bg-gold px-3.5 py-2 text-xs font-bold text-[#050811] hover:bg-gold-strong"
+                          >
+                            +{formatLakhsToCrores(bump)}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => onRtmHike?.(undefined, true)}
+                          className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                        >
+                          Hold Price
+                        </button>
+                      </div>
                     ) : (
-                      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-crimson/30 text-[#FCA5A5]">
-                        <Gavel className="h-5 w-5" />
+                      <div className="shrink-0 text-xs font-medium text-stage-gold">
+                        Waiting on {rtm.winningTeam} to set final hike...
                       </div>
                     )}
-                    <div>
-                      <div
-                        className={`font-display text-3xl font-bold tracking-wide ${
-                          room.lastSale.status === 'SOLD' ? 'text-stage-highlight' : 'text-[#FCA5A5]'
-                        }`}
-                      >
-                        {room.lastSale.status === 'SOLD'
-                          ? `${room.lastSale.viaRtm ? 'RTM TO' : 'SOLD TO'} ${room.lastSale.teamCode}`
-                          : 'UNSOLD'}
+                  </div>
+                );
+              })()}
+
+              {/* SOLD / UNSOLD Instant Replay Banner + Crowd Steal/Overpay Vote */}
+              {(room.phase === 'SOLD' || room.phase === 'UNSOLD') && room.lastSale && (() => {
+                const sale = room.lastSale;
+                const isSold = sale.status === 'SOLD' && sale.teamCode !== null;
+                const diff = sale.amountLakhs - sale.player.basePriceLakhs;
+                const pct =
+                  sale.player.basePriceLakhs > 0
+                    ? Math.round((diff / sale.player.basePriceLakhs) * 100)
+                    : 0;
+                const voteSummary = activeSaleKey ? saleVotes[activeSaleKey] : undefined;
+                const myChoice = activeSaleKey ? mySaleVotes[activeSaleKey] : undefined;
+                const stealCount = voteSummary?.stealCount ?? 0;
+                const overpayCount = voteSummary?.overpayCount ?? 0;
+                const totalVotes = stealCount + overpayCount;
+                const stealPct = totalVotes > 0 ? Math.round((stealCount / totalVotes) * 100) : 50;
+
+                return (
+                  <div
+                    className={`animate-gavel-slam mt-5 rounded-xl border p-5 ${
+                      isSold ? 'border-accent/35 bg-accent-soft' : 'border-crimson/35 bg-crimson-soft'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <PlayerAvatar
+                          playerId={sale.player.id}
+                          name={sale.player.name}
+                          role={sale.player.role}
+                          size="lg"
+                        />
+                        {sale.teamCode ? (
+                          <TeamCrest teamCode={sale.teamCode} size="md" />
+                        ) : (
+                          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-crimson/30 text-[#FCA5A5]">
+                            <Gavel className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div>
+                          <div
+                            className={`font-display text-3xl font-bold tracking-wide ${
+                              isSold ? 'text-stage-highlight' : 'text-[#FCA5A5]'
+                            }`}
+                          >
+                            {isSold ? `${sale.viaRtm ? 'RTM TO' : 'SOLD TO'} ${sale.teamCode}` : 'UNSOLD'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 text-sm text-white">
+                            <span>{sale.player.name}</span>
+                            {isSold && (
+                              <>
+                                <span className="font-mono font-bold text-stage-gold">
+                                  {formatLakhsToCrores(sale.amountLakhs)}
+                                </span>
+                                {diff > 0 && (
+                                  <span className="font-mono text-xs text-stage-highlight">
+                                    (+{pct}% over base)
+                                  </span>
+                                )}
+                                {lastSaleBidCount > 0 && (
+                                  <span className="font-mono text-xs text-stage-muted">
+                                    · {lastSaleBidCount} {lastSaleBidCount === 1 ? 'bid' : 'bids'}
+                                  </span>
+                                )}
+                                {room.settings.format === 'MINI' &&
+                                  sale.player.overseas &&
+                                  sale.amountLakhs > 1800 && (
+                                    <span className="mt-1 inline-flex items-center rounded-md bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                                      Fee cap: ₹18 Cr payout · {formatLakhsToCrores(sale.amountLakhs - 1800)} to BCCI Welfare Fund
+                                    </span>
+                                  )}
+                              </>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-sm text-white">
-                        {room.lastSale.player.name}
-                        {room.lastSale.status === 'SOLD' &&
-                          ` · ${formatLakhsToCrores(room.lastSale.amountLakhs)}`}
-                      </div>
+
+                      {isSold && activeSaleKey && onVoteSale ? (
+                        <div className="flex flex-col gap-1.5 min-w-[210px]">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleVoteSaleLocal(activeSaleKey, 'STEAL')}
+                              className={`cursor-pointer flex-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                                myChoice === 'STEAL'
+                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                                  : 'border-white/20 bg-black/25 text-white hover:border-emerald-400/60'
+                              }`}
+                            >
+                              💎 Steal{totalVotes > 0 ? ` ${stealCount}` : ''}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleVoteSaleLocal(activeSaleKey, 'OVERPAY')}
+                              className={`cursor-pointer flex-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                                myChoice === 'OVERPAY'
+                                  ? 'border-rose-400 bg-rose-500/25 text-rose-200'
+                                  : 'border-white/20 bg-black/25 text-white hover:border-rose-400/60'
+                              }`}
+                            >
+                              🔥 Overpay{totalVotes > 0 ? ` ${overpayCount}` : ''}
+                            </button>
+                          </div>
+                          {totalVotes > 0 && (
+                            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+                              <div
+                                className="h-full bg-emerald-400 transition-all duration-300"
+                                style={{ width: `${stealPct}%` }}
+                              />
+                              <div className="h-full flex-1 bg-rose-400 transition-all duration-300" />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-xs text-stage-muted">Next player coming up...</div>
+                      )}
                     </div>
                   </div>
-                  <div className="text-xs text-stage-muted">Next player coming up...</div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Bidding Action Paddle */}
               <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -3358,6 +4151,22 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         >
                           <Volume1 className="h-3 w-3" />
                           <span>{item.shortLabel}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {onSendBluff && room.phase === 'LIVE' && room.currentBidderTeam && !userHoldsBid && (
+                    <>
+                      <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
+                      {BLUFF_CALLOUTS.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => handleTriggerBluff(b.id)}
+                          title={`Tease ${room.currentBidderTeam}: "${b.label}" (6s cooldown)`}
+                          className="cursor-pointer rounded-lg border border-rose-400/35 bg-rose-500/15 px-2 py-1 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/30"
+                        >
+                          {b.shortLabel}
                         </button>
                       ))}
                     </>
@@ -3819,7 +4628,31 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
       {/* Dramatic Hammer Down Overlay (SOLD / RTM / UNSOLD) */}
       {(room.phase === 'SOLD' || room.phase === 'UNSOLD') && room.lastSale && (
-        <HammerDownOverlay lastSale={room.lastSale} phase={room.phase} />
+        <>
+          <Suspense fallback={null}>
+            <Gavel3DEffect
+              key={`g3d-${activeSaleKey ?? room.lastSale.player.id}-${room.lastSale.status}`}
+              mode={room.lastSale.status === 'SOLD' ? 'SOLD' : 'UNSOLD'}
+              saleKey={activeSaleKey ?? room.lastSale.player.id}
+              accentHex={
+                room.lastSale.teamCode
+                  ? FRANCHISE_MAP[room.lastSale.teamCode]?.accentColor
+                  : undefined
+              }
+              onImpact={handleGavelImpact}
+            />
+          </Suspense>
+          <HammerDownOverlay
+            lastSale={room.lastSale}
+            phase={room.phase}
+            lotBidCount={lastSaleBidCount}
+            saleVote={activeSaleKey ? saleVotes[activeSaleKey] ?? null : null}
+            myVote={activeSaleKey ? mySaleVotes[activeSaleKey] ?? null : null}
+            onVoteSale={onVoteSale ? handleVoteSaleLocal : undefined}
+            impactKind={gavelImpact?.kind ?? null}
+            cracked={room.phase === 'UNSOLD' && gavelImpact?.kind === 'break'}
+          />
+        </>
       )}
 
       <QueueDrawerModal
