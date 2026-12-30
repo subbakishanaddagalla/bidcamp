@@ -4,15 +4,18 @@ import { ThemeProvider } from './theme/ThemeProvider.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
-// Unregister any stale dev service workers from previous builds to prevent network request hijacking
+// Unregister any stale service workers during dev mode so module requests are never intercepted
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (const registration of registrations) {
-      if (registration.active?.scriptURL.includes('dev-sw')) {
-        registration.unregister().catch(() => {});
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => {
+      for (const registration of registrations) {
+        if (import.meta.env.DEV || registration.active?.scriptURL.includes('dev-sw')) {
+          registration.unregister().catch(() => {});
+        }
       }
-    }
-  }).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 createRoot(document.getElementById('root')!).render(

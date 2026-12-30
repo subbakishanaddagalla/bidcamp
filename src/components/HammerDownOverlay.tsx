@@ -9,6 +9,7 @@ import {
   type SaleVoteSummary,
 } from '../shared/types.ts';
 import { makeSaleKey } from '../utils/auctionInsights.ts';
+import { GlassShatterOverlay } from './GlassShatterOverlay.tsx';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { TeamCrest } from './TeamCrest.tsx';
 
@@ -78,35 +79,12 @@ export const HammerDownOverlay: React.FC<HammerDownOverlayProps> = ({
           }`}
         />
 
-        {cracked && !isSold && (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 390 420"
-            preserveAspectRatio="none"
-            className="bc-crack-in pointer-events-none absolute inset-0 z-20 h-full w-full"
-          >
-            <g fill="none" stroke="rgba(254,226,226,0.88)" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="195" cy="143" r="9" fill="rgba(248,113,113,0.22)" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" />
-              <path d="M195 143 L168 104 L141 68 L112 24" strokeWidth="2.1" />
-              <path d="M168 104 L182 76 L192 22" strokeWidth="1.2" opacity="0.82" />
-              <path d="M195 143 L228 112 L274 78 L342 36" strokeWidth="2" />
-              <path d="M228 112 L252 128 L312 118 L382 134" strokeWidth="1.35" opacity="0.8" />
-              <path d="M195 143 L236 168 L286 196 L364 252" strokeWidth="1.9" />
-              <path d="M236 168 L224 212 L238 286" strokeWidth="1.25" opacity="0.78" />
-              <path d="M195 143 L162 178 L118 228 L52 296" strokeWidth="2.1" />
-              <path d="M162 178 L114 166 L48 182 L6 168" strokeWidth="1.3" opacity="0.82" />
-              <path d="M195 143 L194 192 L176 264 L162 356" strokeWidth="1.75" />
-              <path d="M195 143 L144 134 L78 108 L18 76" strokeWidth="1.4" opacity="0.8" />
-              <path d="M162 178 L188 188 L216 174" strokeWidth="1.05" opacity="0.68" />
-              <path d="M168 104 L214 102 L228 112" strokeWidth="1.05" opacity="0.68" />
-            </g>
-            <g fill="none" stroke="rgba(239,68,68,0.55)" strokeLinecap="round" strokeWidth="3.5" opacity="0.38">
-              <path d="M195 143 L168 104 L141 68" />
-              <path d="M195 143 L228 112 L274 78" />
-              <path d="M195 143 L162 178 L118 228" />
-              <path d="M195 143 L236 168 L286 196" />
-            </g>
-          </svg>
+        {cracked && (
+          <GlassShatterOverlay
+            stage={impactKind === 'hit1' ? 'hairline' : 'shattered'}
+            variant={isSold ? 'sold' : 'unsold'}
+            className="z-20"
+          />
         )}
 
         <div className="p-5 sm:p-6">

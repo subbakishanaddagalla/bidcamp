@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MobileHomeView } from './MobileHomeView.tsx';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -35,10 +36,6 @@ import { AnimatedNumber } from './AnimatedNumber.tsx';
 import { RoomCodeInput } from './RoomCodeInput.tsx';
 import { PlayerShowdownSection } from './PlayerShowdownSection.tsx';
 import { PursePlannerSection } from './PursePlannerSection.tsx';
-
-const MobileHomeView = lazy(() =>
-  import('./MobileHomeView.tsx').then((m) => ({ default: m.MobileHomeView }))
-);
 
 const HERO_IMG = '/src/assets/images/stadium_hero_banner_1798376082559.jpg';
 const GAVEL_IMG = '/src/assets/images/auction_gavel_stage_1798376080968.jpg';
@@ -359,41 +356,39 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <main className="bc-view-enter pb-4 md:pb-24">
       {!isDesktop && (
-        <Suspense fallback={null}>
-          <MobileHomeView
-            publicRooms={publicRooms}
-            history={history}
-            managerName={managerName}
-            onEditManagerName={onEditManagerName}
-            formats={formats}
-            selectedFormat={selectedFormat}
-            onSelectFormat={setSelectedFormat}
-            startingSolo={startingSolo}
-            onQuickSolo={handleQuickSolo}
-            onOpenCreate={onOpenCreate}
-            onJoinRoomCode={onJoinRoomCode}
-            onNavigate={onNavigate}
-            highlightTeam={highlightTeam}
-            onSelectTeam={(code) => {
-              setHighlightTeam(code);
-              setMockLeaderTeam(code);
-              syncTeamAccent(code);
-            }}
-            mockPlayer={mockPlayer}
-            mockBidLakhs={mockBidLakhs}
-            mockBidCount={mockBidCount}
-            mockLeaderTeam={mockLeaderTeam}
-            mockPulseKey={mockPulseKey}
-            nextMockStep={nextMockStep}
-            onCycleSpotlight={handleCycleSpotlight}
-            onRaiseMockBid={handleRaiseMockBid}
-            onResetMockBid={handleResetMockBid}
-            onSelectMockPlayer={(p) => selectMockPlayer(p)}
-            roleFilter={roleFilter}
-            onSelectRoleFilter={setRoleFilter}
-            watchlistPlayers={watchlistPlayers}
-          />
-        </Suspense>
+        <MobileHomeView
+          publicRooms={publicRooms}
+          history={history}
+          managerName={managerName}
+          onEditManagerName={onEditManagerName}
+          formats={formats}
+          selectedFormat={selectedFormat}
+          onSelectFormat={setSelectedFormat}
+          startingSolo={startingSolo}
+          onQuickSolo={handleQuickSolo}
+          onOpenCreate={onOpenCreate}
+          onJoinRoomCode={onJoinRoomCode}
+          onNavigate={onNavigate}
+          highlightTeam={highlightTeam}
+          onSelectTeam={(code) => {
+            setHighlightTeam(code);
+            setMockLeaderTeam(code);
+            syncTeamAccent(code);
+          }}
+          mockPlayer={mockPlayer}
+          mockBidLakhs={mockBidLakhs}
+          mockBidCount={mockBidCount}
+          mockLeaderTeam={mockLeaderTeam}
+          mockPulseKey={mockPulseKey}
+          nextMockStep={nextMockStep}
+          onCycleSpotlight={handleCycleSpotlight}
+          onRaiseMockBid={handleRaiseMockBid}
+          onResetMockBid={handleResetMockBid}
+          onSelectMockPlayer={(p) => selectMockPlayer(p)}
+          roleFilter={roleFilter}
+          onSelectRoleFilter={setRoleFilter}
+          watchlistPlayers={watchlistPlayers}
+        />
       )}
 
       {/* Desktop / Tablet Full-Bleed Editorial Layout */}

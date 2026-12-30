@@ -617,7 +617,8 @@
   .bc-card-slam-1,
   .bc-card-slam-2,
   .bc-card-slam-break,
-  .bc-crack-in {
+  .bc-crack-in,
+  .bc-crack-shatter {
     animation: none !important;
   }
 }
@@ -824,6 +825,24 @@
   }
 }
 
+@keyframes bc-crack-shatter {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.84);
+    filter: brightness(2.1) contrast(1.25);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.03);
+    filter: brightness(1.45) contrast(1.12);
+  }
+  100% {
+    opacity: 0.96;
+    transform: scale(1);
+    filter: brightness(1) contrast(1);
+  }
+}
+
 .bc-card-slam-1 {
   animation: bc-card-slam-soft 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -838,6 +857,10 @@
 
 .bc-crack-in {
   animation: bc-crack-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bc-crack-shatter {
+  animation: bc-crack-shatter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .font-display {

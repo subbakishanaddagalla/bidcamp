@@ -120,6 +120,7 @@ interface MobileAuctionLayoutProps {
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
+  onEndAuction: () => void;
   onSubmitSealedBid?: (amountLakhs: number) => void;
   onLeaveRoom: () => void;
   onOpenQueue: () => void;
@@ -172,6 +173,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   onPause,
   onResume,
   onSkip,
+  onEndAuction,
   onSubmitSealedBid,
   onLeaveRoom,
   onOpenQueue,
@@ -338,23 +340,33 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
           </button>
 
           {isHost && (
-            <button
-              type="button"
-              onClick={room.phase === 'PAUSED' ? onResume : onPause}
-              disabled={room.phase !== 'LIVE' && room.phase !== 'PAUSED'}
-              aria-label={room.phase === 'PAUSED' ? 'Resume auction' : 'Pause auction'}
-              className={`cursor-pointer flex h-9 w-9 items-center justify-center rounded-lg border disabled:opacity-40 ${
-                room.phase === 'PAUSED'
-                  ? 'border-accent bg-accent text-accent-ink'
-                  : 'border-line bg-surface text-ink'
-              }`}
-            >
-              {room.phase === 'PAUSED' ? (
-                <Play className="h-4 w-4" />
-              ) : (
-                <Pause className="h-4 w-4" />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={room.phase === 'PAUSED' ? onResume : onPause}
+                disabled={room.phase !== 'LIVE' && room.phase !== 'PAUSED'}
+                aria-label={room.phase === 'PAUSED' ? 'Resume auction' : 'Pause auction'}
+                className={`cursor-pointer flex h-9 w-9 items-center justify-center rounded-lg border disabled:opacity-40 ${
+                  room.phase === 'PAUSED'
+                    ? 'border-accent bg-accent text-accent-ink'
+                    : 'border-line bg-surface text-ink'
+                }`}
+              >
+                {room.phase === 'PAUSED' ? (
+                  <Play className="h-4 w-4" />
+                ) : (
+                  <Pause className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onEndAuction}
+                aria-label="End auction"
+                className="cursor-pointer inline-flex h-9 items-center justify-center rounded-lg border border-crimson/45 bg-crimson-soft px-2.5 text-[11px] font-bold text-crimson transition-colors active:scale-95"
+              >
+                End
+              </button>
+            </>
           )}
         </div>
       </header>

@@ -24,6 +24,10 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('BidCamp ErrorBoundary caught an uncaught error:', error, errorInfo);
   }
 
+  private handleRetry = () => {
+    this.setState({ hasError: false, error: null });
+  };
+
   private handleReload = () => {
     window.location.reload();
   };
@@ -61,8 +65,16 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
-                onClick={this.handleReload}
+                onClick={this.handleRetry}
                 className="cursor-pointer inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-xs font-bold text-accent-ink hover:bg-accent-hover transition-colors"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Try Again</span>
+              </button>
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="cursor-pointer inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/15 transition-colors"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Reload App</span>

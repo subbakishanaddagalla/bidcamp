@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import {
   Copy,
   Check,
@@ -112,21 +113,76 @@ import {
 } from '../utils/auctioneerVoice.ts';
 import { TeamCrest } from './TeamCrest.tsx';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
-import { QueueDrawerModal } from './QueueDrawerModal.tsx';
-import { TradeModal } from './TradeModal.tsx';
-import { SeasonAndLineupPanel } from './SeasonAndLineupPanel.tsx';
 import { HammerDownOverlay } from './HammerDownOverlay.tsx';
+import { GlassShatterOverlay } from './GlassShatterOverlay.tsx';
 import { MobileAuctionLayout } from './MobileAuctionLayout.tsx';
-import { SealedBidPanel } from './SealedBidPanel.tsx';
-import { RetentionRoomView } from './RetentionRoomView.tsx';
-import { SpendAnalyticsPanel } from './SpendAnalyticsPanel.tsx';
-import { HeadToHeadPanel } from './HeadToHeadPanel.tsx';
 import { loadWatchlist, saveWatchlist, type WatchlistMap } from '../utils/watchlist.ts';
 
 import type { GavelImpactEvent } from './Gavel3DEffect.tsx';
 
-const Gavel3DEffect = lazy(() =>
-  import('./Gavel3DEffect.tsx').then((m) => ({ default: m.Gavel3DEffect }))
+const Gavel3DEffect = lazyWithRetry(
+  () => import('./Gavel3DEffect.tsx').then((m) => ({ default: m.Gavel3DEffect })),
+  {
+    devPath: '/src/components/Gavel3DEffect.tsx',
+    exportName: 'Gavel3DEffect',
+    silentOnError: true,
+  }
+);
+const QueueDrawerModal = lazyWithRetry(
+  () => import('./QueueDrawerModal.tsx').then((m) => ({ default: m.QueueDrawerModal })),
+  {
+    devPath: '/src/components/QueueDrawerModal.tsx',
+    exportName: 'QueueDrawerModal',
+    label: 'Auction Queue',
+  }
+);
+const TradeModal = lazyWithRetry(
+  () => import('./TradeModal.tsx').then((m) => ({ default: m.TradeModal })),
+  {
+    devPath: '/src/components/TradeModal.tsx',
+    exportName: 'TradeModal',
+    label: 'Trade Desk',
+  }
+);
+const SeasonAndLineupPanel = lazyWithRetry(
+  () => import('./SeasonAndLineupPanel.tsx').then((m) => ({ default: m.SeasonAndLineupPanel })),
+  {
+    devPath: '/src/components/SeasonAndLineupPanel.tsx',
+    exportName: 'SeasonAndLineupPanel',
+    label: 'Season & Lineup',
+  }
+);
+const SealedBidPanel = lazyWithRetry(
+  () => import('./SealedBidPanel.tsx').then((m) => ({ default: m.SealedBidPanel })),
+  {
+    devPath: '/src/components/SealedBidPanel.tsx',
+    exportName: 'SealedBidPanel',
+    label: 'Sealed Bid',
+  }
+);
+const RetentionRoomView = lazyWithRetry(
+  () => import('./RetentionRoomView.tsx').then((m) => ({ default: m.RetentionRoomView })),
+  {
+    devPath: '/src/components/RetentionRoomView.tsx',
+    exportName: 'RetentionRoomView',
+    label: 'Retention Room',
+  }
+);
+const SpendAnalyticsPanel = lazyWithRetry(
+  () => import('./SpendAnalyticsPanel.tsx').then((m) => ({ default: m.SpendAnalyticsPanel })),
+  {
+    devPath: '/src/components/SpendAnalyticsPanel.tsx',
+    exportName: 'SpendAnalyticsPanel',
+    label: 'Spend Analytics',
+  }
+);
+const HeadToHeadPanel = lazyWithRetry(
+  () => import('./HeadToHeadPanel.tsx').then((m) => ({ default: m.HeadToHeadPanel })),
+  {
+    devPath: '/src/components/HeadToHeadPanel.tsx',
+    exportName: 'HeadToHeadPanel',
+    label: 'Head-to-Head',
+  }
 );
 
 const QUICK_REACTIONS = [
@@ -290,8 +346,12 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    void import('./Gavel3DEffect.tsx');
-  }, []);
+    if (room.phase !== 'LIVE') return;
+    const timer = window.setTimeout(() => {
+      void import('./Gavel3DEffect.tsx').catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [room.phase]);
 
   const handleGavelImpact = useCallback((evt: GavelImpactEvent) => {
     setGavelImpact({
@@ -748,14 +808,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   // ==================== RETENTION & RTM STRATEGY ROOM ====================
   if (room.phase === 'RETENTION_ROOM') {
     return (
-      <RetentionRoomView
-        room={room}
-        userTeam={myTeam}
-        isHost={isHost}
-        onToggleRetentionPick={onToggleRetentionPick ?? (() => {})}
-        onLockRetentions={onLockRetentions ?? onStartAuction}
-        onLeaveRoom={onLeaveRoom}
-      />
+      <Suspense fallback={null}>
+        <RetentionRoomView
+          room={room}
+          userTeam={myTeam}
+          isHost={isHost}
+          onToggleRetentionPick={onToggleRetentionPick ?? (() => {})}
+          onLockRetentions={onLockRetentions ?? onStartAuction}
+          onLeaveRoom={onLeaveRoom}
+        />
+      </Suspense>
     );
   }
 
@@ -1967,22 +2029,26 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         )}
 
         <div className="mt-6">
-          <HeadToHeadPanel
-            teams={room.teams}
-            defaultTeamA={myTeam?.teamCode}
-            enforceMin18Rule={room.settings.enforceMin18Rule}
-          />
+          <Suspense fallback={null}>
+            <HeadToHeadPanel
+              teams={room.teams}
+              defaultTeamA={myTeam?.teamCode}
+              enforceMin18Rule={room.settings.enforceMin18Rule}
+            />
+          </Suspense>
         </div>
 
-        {myTeam && (
-          <TradeModal
-            open={tradeOpen}
-            room={room}
-            myTeam={myTeam}
-            onClose={() => setTradeOpen(false)}
-            onProposeTrade={onProposeTrade}
-            onRespondTrade={onRespondTrade}
-          />
+        {myTeam && tradeOpen && (
+          <Suspense fallback={null}>
+            <TradeModal
+              open={tradeOpen}
+              room={room}
+              myTeam={myTeam}
+              onClose={() => setTradeOpen(false)}
+              onProposeTrade={onProposeTrade}
+              onRespondTrade={onRespondTrade}
+            />
+          </Suspense>
         )}
       </main>
     );
@@ -3022,26 +3088,32 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         })()}
 
         <div className="mt-8">
-          <SpendAnalyticsPanel room={room} />
+          <Suspense fallback={null}>
+            <SpendAnalyticsPanel room={room} />
+          </Suspense>
         </div>
 
         <div className="mt-8">
-          <HeadToHeadPanel
-            teams={room.teams}
-            defaultTeamA={myTeam?.teamCode ?? rankings[0]?.team.teamCode}
-            defaultTeamB={rankings.find((r) => r.team.teamCode !== myTeam?.teamCode)?.team.teamCode}
-            enforceMin18Rule={room.settings.enforceMin18Rule}
-          />
+          <Suspense fallback={null}>
+            <HeadToHeadPanel
+              teams={room.teams}
+              defaultTeamA={myTeam?.teamCode ?? rankings[0]?.team.teamCode}
+              defaultTeamB={rankings.find((r) => r.team.teamCode !== myTeam?.teamCode)?.team.teamCode}
+              enforceMin18Rule={room.settings.enforceMin18Rule}
+            />
+          </Suspense>
         </div>
 
-        <SeasonAndLineupPanel
-          teams={room.teams}
-          userTeam={myTeam}
-          roomName={room.roomName}
-          rankings={rankings}
-          voiceOn={voiceOn}
-          enforceMin18Rule={room.settings.enforceMin18Rule}
-        />
+        <Suspense fallback={null}>
+          <SeasonAndLineupPanel
+            teams={room.teams}
+            userTeam={myTeam}
+            roomName={room.roomName}
+            rankings={rankings}
+            voiceOn={voiceOn}
+            enforceMin18Rule={room.settings.enforceMin18Rule}
+          />
+        </Suspense>
 
         <footer className="mt-10 border-t border-line pt-5 text-center text-xs text-muted">
           BidCamp · Created by{' '}
@@ -3128,6 +3200,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         onPause={onPause}
         onResume={onResume}
         onSkip={onSkip}
+        onEndAuction={onEndAuction}
         onSubmitSealedBid={onSubmitSealedBid}
         onLeaveRoom={onLeaveRoom}
         onOpenQueue={() => setQueueOpen(true)}
@@ -3422,12 +3495,14 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         <div className="flex flex-col gap-5 lg:col-span-8">
           {/* Sealed-Bid Envelope Round OR Active Player Spotlight */}
           {room.phase === 'SEALED_BID' && room.sealedBid ? (
-            <SealedBidPanel
-              key={room.sealedBid.player.id}
-              room={room}
-              myTeam={myTeam}
-              onSubmitSealedBid={onSubmitSealedBid ?? (() => {})}
-            />
+            <Suspense fallback={null}>
+              <SealedBidPanel
+                key={room.sealedBid.player.id}
+                room={room}
+                myTeam={myTeam}
+                onSubmitSealedBid={onSubmitSealedBid ?? (() => {})}
+              />
+            </Suspense>
           ) : (
           <section
             data-gavel-target="desktop"
@@ -3454,35 +3529,12 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             </div>
             <div className="absolute inset-0 bg-gradient-to-br from-stage/82 via-stage/92 to-canvas" />
 
-            {room.phase === 'UNSOLD' && gavelImpact?.kind === 'break' && (
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 800 500"
-                preserveAspectRatio="none"
-                className="bc-crack-in pointer-events-none absolute inset-0 z-30 h-full w-full"
-              >
-                <g fill="none" stroke="rgba(254,226,226,0.88)" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="384" cy="210" r="14" fill="rgba(248,113,113,0.2)" stroke="rgba(255,255,255,0.92)" strokeWidth="2" />
-                  <path d="M384 210 L342 152 L286 98 L218 28" strokeWidth="2.4" />
-                  <path d="M342 152 L366 104 L378 34" strokeWidth="1.4" opacity="0.82" />
-                  <path d="M384 210 L446 164 L524 114 L646 48" strokeWidth="2.3" />
-                  <path d="M446 164 L512 186 L618 166 L764 192" strokeWidth="1.5" opacity="0.8" />
-                  <path d="M384 210 L464 252 L568 298 L724 388" strokeWidth="2.2" />
-                  <path d="M464 252 L448 322 L476 436" strokeWidth="1.35" opacity="0.78" />
-                  <path d="M384 210 L328 262 L248 334 L128 438" strokeWidth="2.4" />
-                  <path d="M328 262 L236 242 L116 268 L22 246" strokeWidth="1.45" opacity="0.82" />
-                  <path d="M384 210 L382 288 L352 384 L328 492" strokeWidth="2" />
-                  <path d="M384 210 L294 192 L176 146 L48 86" strokeWidth="1.6" opacity="0.78" />
-                  <path d="M328 262 L372 276 L424 256" strokeWidth="1.1" opacity="0.68" />
-                  <path d="M342 152 L422 146 L446 164" strokeWidth="1.1" opacity="0.68" />
-                </g>
-                <g fill="none" stroke="rgba(239,68,68,0.55)" strokeLinecap="round" strokeWidth="4.5" opacity="0.35">
-                  <path d="M384 210 L342 152 L286 98" />
-                  <path d="M384 210 L446 164 L524 114" />
-                  <path d="M384 210 L328 262 L248 334" />
-                  <path d="M384 210 L464 252 L568 298" />
-                </g>
-              </svg>
+            {(room.phase === 'SOLD' || room.phase === 'UNSOLD') && gavelImpact && (
+              <GlassShatterOverlay
+                stage={gavelImpact.kind === 'hit1' ? 'hairline' : 'shattered'}
+                variant={room.phase === 'SOLD' ? 'sold' : 'unsold'}
+                className="z-30"
+              />
             )}
 
             <div className="relative z-10 p-6 sm:p-8">
@@ -4650,19 +4702,23 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             myVote={activeSaleKey ? mySaleVotes[activeSaleKey] ?? null : null}
             onVoteSale={onVoteSale ? handleVoteSaleLocal : undefined}
             impactKind={gavelImpact?.kind ?? null}
-            cracked={room.phase === 'UNSOLD' && gavelImpact?.kind === 'break'}
+            cracked={Boolean(gavelImpact)}
           />
         </>
       )}
 
-      <QueueDrawerModal
-        open={queueOpen}
-        room={room}
-        onClose={() => setQueueOpen(false)}
-        watchlist={watchlist}
-        onToggleWatchlist={handleToggleWatchlist}
-        onSetWatchlistMaxBid={handleSetWatchlistMaxBid}
-      />
+      {queueOpen && (
+        <Suspense fallback={null}>
+          <QueueDrawerModal
+            open={queueOpen}
+            room={room}
+            onClose={() => setQueueOpen(false)}
+            watchlist={watchlist}
+            onToggleWatchlist={handleToggleWatchlist}
+            onSetWatchlistMaxBid={handleSetWatchlistMaxBid}
+          />
+        </Suspense>
+      )}
 
       {analyticsOpen && (
         <div
@@ -4686,20 +4742,24 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <SpendAnalyticsPanel room={room} />
+            <Suspense fallback={null}>
+              <SpendAnalyticsPanel room={room} />
+            </Suspense>
           </div>
         </div>
       )}
 
-      {myTeam && (
-        <TradeModal
-          open={tradeOpen}
-          room={room}
-          myTeam={myTeam}
-          onClose={() => setTradeOpen(false)}
-          onProposeTrade={onProposeTrade}
-          onRespondTrade={onRespondTrade}
-        />
+      {myTeam && tradeOpen && (
+        <Suspense fallback={null}>
+          <TradeModal
+            open={tradeOpen}
+            room={room}
+            myTeam={myTeam}
+            onClose={() => setTradeOpen(false)}
+            onProposeTrade={onProposeTrade}
+            onRespondTrade={onRespondTrade}
+          />
+        </Suspense>
       )}
     </main>
   );

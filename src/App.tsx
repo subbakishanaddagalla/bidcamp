@@ -1,7 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MobileBottomNav, Navbar, type AppView } from './components/Navbar.tsx';
 import { HomeView } from './components/HomeView.tsx';
-import type { CreateRoomPayload } from './components/CreateRoomModal.tsx';
+import { LiveRoomsView } from './components/LiveRoomsView.tsx';
+import { AuctionRoomView } from './components/AuctionRoomView.tsx';
+import { CreateRoomModal, type CreateRoomPayload } from './components/CreateRoomModal.tsx';
+import { CricketGridView } from './components/CricketGridView.tsx';
+import { OddOneOutView } from './components/OddOneOutView.tsx';
 import { WelcomeNameModal } from './components/WelcomeNameModal.tsx';
 import { useTheme } from './theme/ThemeProvider.tsx';
 import { evaluateTeamSquad } from './utils/squadEvaluator.ts';
@@ -19,22 +23,6 @@ import type {
   SoundboardEvent,
   TeamCode,
 } from './shared/types.ts';
-
-const LiveRoomsView = lazy(() =>
-  import('./components/LiveRoomsView.tsx').then((m) => ({ default: m.LiveRoomsView }))
-);
-const AuctionRoomView = lazy(() =>
-  import('./components/AuctionRoomView.tsx').then((m) => ({ default: m.AuctionRoomView }))
-);
-const CreateRoomModal = lazy(() =>
-  import('./components/CreateRoomModal.tsx').then((m) => ({ default: m.CreateRoomModal }))
-);
-const CricketGridView = lazy(() =>
-  import('./components/CricketGridView.tsx').then((m) => ({ default: m.CricketGridView }))
-);
-const OddOneOutView = lazy(() =>
-  import('./components/OddOneOutView.tsx').then((m) => ({ default: m.OddOneOutView }))
-);
 
 const SESSION_KEY = 'crickauction_session_id_v1';
 const NAME_KEY = 'crickauction_display_name_v1';
@@ -552,93 +540,85 @@ export default function App() {
         />
       )}
 
-      <Suspense
-        fallback={
-          <div className="mx-auto max-w-md px-6 py-24 text-center text-sm text-muted">
-            Loading view...
-          </div>
-        }
-      >
-        {activeView === 'rooms' && (
-          <LiveRoomsView
-            rooms={publicRooms}
-            loading={loadingRooms}
-            onRefresh={fetchPublicRooms}
-            onJoinRoom={(code) => handleJoinRoom(code)}
-            onOpenCreate={() => handleOpenCreate('EXPRESS')}
-          />
-        )}
+      {activeView === 'rooms' && (
+        <LiveRoomsView
+          rooms={publicRooms}
+          loading={loadingRooms}
+          onRefresh={fetchPublicRooms}
+          onJoinRoom={(code) => handleJoinRoom(code)}
+          onOpenCreate={() => handleOpenCreate('EXPRESS')}
+        />
+      )}
 
-        {activeView === 'auction' && roomState && (
-          <AuctionRoomView
-            room={roomState}
-            sessionId={sessionId}
-            connected={wsConnected}
-            reactions={reactions}
-            onClaimTeam={(teamCode) => sendWs({ type: 'room:claim_team', teamCode })}
-            onReleaseTeam={() => sendWs({ type: 'room:release_team' })}
-            onToggleRetentions={(enabled) => sendWs({ type: 'room:toggle_retentions', enabled })}
-            onToggleAiPlayers={(enabled) => sendWs({ type: 'room:toggle_ai_players', enabled })}
-            onToggleMin18Rule={(enabled) => sendWs({ type: 'room:toggle_min18_rule', enabled })}
-            onAddCustomPlayer={(customPlayer) =>
-              sendWs({ type: 'room:add_custom_player', customPlayer })
-            }
-            onStartAuction={() => sendWs({ type: 'auction:start' })}
-            onBid={(customAmountLakhs) => sendWs({ type: 'auction:bid', customAmountLakhs })}
-            onRtmDecision={(useRtm) => sendWs({ type: 'auction:rtm_decision', useRtm })}
-            onRtmHike={(amountLakhs, skipHike) =>
-              sendWs({ type: 'auction:rtm_hike', amountLakhs, skipHike })
-            }
-            onSubmitNominations={(nominatedUnsoldIds) =>
-              sendWs({ type: 'auction:submit_nominations', nominatedUnsoldIds })
-            }
-            onPause={() => sendWs({ type: 'auction:pause' })}
-            onResume={() => sendWs({ type: 'auction:resume' })}
-            onSkip={() => sendWs({ type: 'auction:skip' })}
-            onStartAccelerated={(nominatedUnsoldIds) =>
-              sendWs({ type: 'auction:start_accelerated', nominatedUnsoldIds })
-            }
-            onStartSealedBid={() => sendWs({ type: 'auction:start_sealed_bid' })}
-            onSubmitSealedBid={(amountLakhs) =>
-              sendWs({ type: 'auction:submit_sealed_bid', amountLakhs })
-            }
-            onCloseTradeWindow={() => sendWs({ type: 'auction:close_trade_window' })}
-            onSetVibe={(auctioneerMode) => sendWs({ type: 'auction:set_vibe', auctioneerMode })}
-            onEndAuction={() => sendWs({ type: 'auction:end' })}
-            onProposeTrade={(payload) =>
-              sendWs({
-                type: 'trade:propose',
-                toTeam: payload.toTeam,
-                offerPlayerId: payload.offerPlayerId,
-                requestPlayerId: payload.requestPlayerId,
-                cashFromSenderLakhs: payload.cashFromSenderLakhs,
-              })
-            }
-            onRespondTrade={(tradeId, accept) => sendWs({ type: 'trade:respond', tradeId, accept })}
-            onSendChat={(text) => sendWs({ type: 'chat:send', text })}
-            onSendReaction={(emoji, label) => sendWs({ type: 'reaction:send', emoji, label })}
-            activeSoundboard={activeSoundboard}
-            onSendSoundboard={(soundId) => sendWs({ type: 'soundboard:send', soundId })}
-            activeBluff={activeBluff}
-            onSendBluff={(bluffId) => sendWs({ type: 'bluff:send', bluffId })}
-            saleVotes={saleVotes}
-            onVoteSale={(saleKey, vote) => sendWs({ type: 'sale_vote:send', saleKey, vote })}
-            onToggleRetentionPick={(teamCode, playerId) =>
-              sendWs({ type: 'room:toggle_retention_pick', teamCode, playerId })
-            }
-            onLockRetentions={() => sendWs({ type: 'auction:lock_retentions' })}
-            onUndoLastLot={() => sendWs({ type: 'auction:undo_last_lot' })}
-            onLeaveRoom={handleLeaveRoom}
-            onPlayAgain={() => handleOpenCreate(roomState.settings.format)}
-          />
-        )}
+      {activeView === 'auction' && roomState && (
+        <AuctionRoomView
+          room={roomState}
+          sessionId={sessionId}
+          connected={wsConnected}
+          reactions={reactions}
+          onClaimTeam={(teamCode) => sendWs({ type: 'room:claim_team', teamCode })}
+          onReleaseTeam={() => sendWs({ type: 'room:release_team' })}
+          onToggleRetentions={(enabled) => sendWs({ type: 'room:toggle_retentions', enabled })}
+          onToggleAiPlayers={(enabled) => sendWs({ type: 'room:toggle_ai_players', enabled })}
+          onToggleMin18Rule={(enabled) => sendWs({ type: 'room:toggle_min18_rule', enabled })}
+          onAddCustomPlayer={(customPlayer) =>
+            sendWs({ type: 'room:add_custom_player', customPlayer })
+          }
+          onStartAuction={() => sendWs({ type: 'auction:start' })}
+          onBid={(customAmountLakhs) => sendWs({ type: 'auction:bid', customAmountLakhs })}
+          onRtmDecision={(useRtm) => sendWs({ type: 'auction:rtm_decision', useRtm })}
+          onRtmHike={(amountLakhs, skipHike) =>
+            sendWs({ type: 'auction:rtm_hike', amountLakhs, skipHike })
+          }
+          onSubmitNominations={(nominatedUnsoldIds) =>
+            sendWs({ type: 'auction:submit_nominations', nominatedUnsoldIds })
+          }
+          onPause={() => sendWs({ type: 'auction:pause' })}
+          onResume={() => sendWs({ type: 'auction:resume' })}
+          onSkip={() => sendWs({ type: 'auction:skip' })}
+          onStartAccelerated={(nominatedUnsoldIds) =>
+            sendWs({ type: 'auction:start_accelerated', nominatedUnsoldIds })
+          }
+          onStartSealedBid={() => sendWs({ type: 'auction:start_sealed_bid' })}
+          onSubmitSealedBid={(amountLakhs) =>
+            sendWs({ type: 'auction:submit_sealed_bid', amountLakhs })
+          }
+          onCloseTradeWindow={() => sendWs({ type: 'auction:close_trade_window' })}
+          onSetVibe={(auctioneerMode) => sendWs({ type: 'auction:set_vibe', auctioneerMode })}
+          onEndAuction={() => sendWs({ type: 'auction:end' })}
+          onProposeTrade={(payload) =>
+            sendWs({
+              type: 'trade:propose',
+              toTeam: payload.toTeam,
+              offerPlayerId: payload.offerPlayerId,
+              requestPlayerId: payload.requestPlayerId,
+              cashFromSenderLakhs: payload.cashFromSenderLakhs,
+            })
+          }
+          onRespondTrade={(tradeId, accept) => sendWs({ type: 'trade:respond', tradeId, accept })}
+          onSendChat={(text) => sendWs({ type: 'chat:send', text })}
+          onSendReaction={(emoji, label) => sendWs({ type: 'reaction:send', emoji, label })}
+          activeSoundboard={activeSoundboard}
+          onSendSoundboard={(soundId) => sendWs({ type: 'soundboard:send', soundId })}
+          activeBluff={activeBluff}
+          onSendBluff={(bluffId) => sendWs({ type: 'bluff:send', bluffId })}
+          saleVotes={saleVotes}
+          onVoteSale={(saleKey, vote) => sendWs({ type: 'sale_vote:send', saleKey, vote })}
+          onToggleRetentionPick={(teamCode, playerId) =>
+            sendWs({ type: 'room:toggle_retention_pick', teamCode, playerId })
+          }
+          onLockRetentions={() => sendWs({ type: 'auction:lock_retentions' })}
+          onUndoLastLot={() => sendWs({ type: 'auction:undo_last_lot' })}
+          onLeaveRoom={handleLeaveRoom}
+          onPlayAgain={() => handleOpenCreate(roomState.settings.format)}
+        />
+      )}
 
-        {activeView === 'grid' && <CricketGridView />}
+      {activeView === 'grid' && <CricketGridView />}
 
-        {activeView === 'oddoneout' && (
-          <OddOneOutView sessionId={sessionId} displayName={displayName} />
-        )}
-      </Suspense>
+      {activeView === 'oddoneout' && (
+        <OddOneOutView sessionId={sessionId} displayName={displayName} />
+      )}
 
       {activeView === 'auction' && !roomState && (
         <div className="mx-auto max-w-md px-6 py-24 text-center">
@@ -663,15 +643,13 @@ export default function App() {
       )}
 
       {createOpen && (
-        <Suspense fallback={null}>
-          <CreateRoomModal
-            open={createOpen}
-            initialFormat={createInitialFormat}
-            initialDisplayName={displayName}
-            onClose={() => setCreateOpen(false)}
-            onCreate={handleCreateRoom}
-          />
-        </Suspense>
+        <CreateRoomModal
+          open={createOpen}
+          initialFormat={createInitialFormat}
+          initialDisplayName={displayName}
+          onClose={() => setCreateOpen(false)}
+          onCreate={handleCreateRoom}
+        />
       )}
 
       <WelcomeNameModal
