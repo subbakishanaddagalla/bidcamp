@@ -1,7 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+const firebaseConfig = {
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'bidcamp',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:187358700453:web:a083a2be0a80ad448dfe4c',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyD-URXo38ISWhBj0--2_f0X9XLnrQ_Xa5A',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'bidcamp.firebaseapp.com',
+  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_FIRESTORE_DB_ID || 'ai-studio-bidcamp-b1dae1e5-aff0-4181-b027-2bf9815fb3b8',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'bidcamp.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '187358700453',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-ZLBSGPEFK8',
+};
 
 const app = initializeApp(firebaseConfig);
 

@@ -841,11 +841,11 @@ export const LeaderboardProfileView: React.FC<LeaderboardProfileViewProps> = ({
                 </span>
               </div>
               {isSiteOwner && rankedLeaders.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <button
                     type="button"
                     onClick={() => void handleCopyTop10()}
-                    className="cursor-pointer inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 text-xs font-semibold text-ink transition-colors hover:border-gold/45 hover:text-gold"
+                    className="cursor-pointer inline-flex min-h-[36px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-line bg-canvas px-3 text-xs font-semibold text-ink transition-colors hover:border-gold/45 hover:text-gold"
                   >
                     <Copy className="h-3.5 w-3.5" />
                     <span>Copy Top 10</span>
@@ -853,7 +853,7 @@ export const LeaderboardProfileView: React.FC<LeaderboardProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={handleExportCsv}
-                    className="cursor-pointer inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-2.5 text-xs font-semibold text-gold transition-colors hover:bg-gold/20"
+                    className="cursor-pointer inline-flex min-h-[36px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-3 text-xs font-semibold text-gold transition-colors hover:bg-gold/20"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>Export CSV</span>
