@@ -4,10 +4,12 @@ import {
   BarChart3,
   Check,
   ChevronLeft,
+  Eye,
   Flame,
   Flashlight,
   FlashlightOff,
   Gavel,
+  History,
   ListOrdered,
   MessageSquare,
   Mic,
@@ -42,12 +44,14 @@ import {
   type RoomState,
   type SoundboardEvent,
   type SoundboardId,
+  type SpectatorInfo,
   type TeamCode,
   type TeamSlotState,
 } from '../shared/types.ts';
 import type { WatchlistMap } from '../utils/watchlist.ts';
 import type { RivalThreat, SquadGapInsight } from '../utils/auctionInsights.ts';
-import { isSpeechSupported, speakVoicePreview } from '../utils/auctioneerVoice.ts';
+import type { LiveSquadStatus } from '../utils/liveSquadAlerts.ts';
+import { isSpeechSupported } from '../utils/auctioneerVoice.ts';
 import { evaluateLiveBidValue } from '../shared/tradeValuation.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { TeamCrest } from './TeamCrest.tsx';
@@ -120,12 +124,14 @@ interface MobileAuctionLayoutProps {
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
+  onOpenAccelerated?: () => void;
   onEndAuction: () => void;
   onSubmitSealedBid?: (amountLakhs: number) => void;
   onLeaveRoom: () => void;
   onOpenQueue: () => void;
   onOpenTrade: () => void;
   onInspectTeam: (teamCode: TeamCode) => void;
+  onInspectPlayer?: (playerId: string) => void;
   watchlist?: WatchlistMap;
   onToggleWatchlist?: (playerId: string) => void;
   activeSoundboard?: SoundboardEvent | null;
@@ -133,21 +139,20 @@ interface MobileAuctionLayoutProps {
   activeBluff?: BluffEvent | null;
   onSendBluff?: (bluffId: BluffCalloutId) => void;
   squadGap?: SquadGapInsight | null;
+  liveSquadStatus?: LiveSquadStatus | null;
   rivalThreats?: RivalThreat[];
+  spectators?: SpectatorInfo[];
+  onReleaseTeam?: () => void;
   onUndoLastLot?: () => void;
   onOpenAnalytics?: () => void;
+  onOpenReplay?: () => void;
   muted: boolean;
   ambienceOn: boolean;
   voiceOn: boolean;
-  voiceMenuOpen: boolean;
   setVoiceMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  voices: SpeechSynthesisVoice[];
-  selectedVoiceURI: string;
   onToggleMute: () => void;
   onToggleAmbience: () => void;
   onToggleVoice: () => void;
-  onSelectVoice: (uri: string) => void;
-  mobileVoiceMenuRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
@@ -173,12 +178,14 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   onPause,
   onResume,
   onSkip,
+  onOpenAccelerated,
   onEndAuction,
   onSubmitSealedBid,
   onLeaveRoom,
   onOpenQueue,
   onOpenTrade,
   onInspectTeam,
+  onInspectPlayer,
   watchlist = {},
   onToggleWatchlist,
   activeSoundboard = null,
@@ -186,21 +193,20 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
   activeBluff = null,
   onSendBluff,
   squadGap = null,
+  liveSquadStatus = null,
   rivalThreats = [],
+  spectators = [],
+  onReleaseTeam,
   onUndoLastLot,
   onOpenAnalytics,
+  onOpenReplay,
   muted,
   ambienceOn,
   voiceOn,
-  voiceMenuOpen,
   setVoiceMenuOpen,
-  voices,
-  selectedVoiceURI,
   onToggleMute,
   onToggleAmbience,
   onToggleVoice,
-  onSelectVoice,
-  mobileVoiceMenuRef,
 }) => {
   const [mobileTab, setMobileTab] = useState<'feed' | 'chat' | 'squads' | 'mysquad'>('feed');
   const [reactOpen, setReactOpen] = useState(false);
@@ -323,6 +329,9 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               {currentSetLabel}
             </div>
             <div className="truncate font-mono text-[10px] text-muted">
+              {room.settings.isOfficial && (
+                <span className="mr-1 font-bold uppercase text-gold">Official ·</span>
+              )}
               {room.settings.format} · Lot {lotNum}/{room.totalPoolSize}
               {!connected && ' · Reconnecting...'}
             </div>
@@ -405,7 +414,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
         <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
           <div className="flex shrink-0 items-center gap-1.5">
             {isSpeechSupported() && (
-              <div ref={mobileVoiceMenuRef} className="relative flex items-center">
+              <div className="relative flex items-center">
                 <button
                   type="button"
                   onClick={onToggleVoice}
@@ -422,56 +431,11 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => setVoiceMenuOpen((o) => !o)}
-                  aria-label="Choose female auctioneer voice"
-                  className="cursor-pointer flex h-8 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface px-1.5 text-[10px] text-muted"
+                  aria-label="Choose auctioneer voice"
+                  className="cursor-pointer flex h-8 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface px-2 text-[10px] text-muted hover:bg-subtle hover:text-ink"
                 >
                   ▾
                 </button>
-
-                {voiceMenuOpen && (
-                  <div className="absolute left-0 top-10 z-40 w-64 rounded-xl border border-line bg-surface p-3 shadow-xl">
-                    <div className="flex items-center justify-between border-b border-subtle pb-2">
-                      <span className="text-xs font-semibold text-ink">Auctioneer Voice</span>
-                      <button
-                        type="button"
-                        onClick={speakVoicePreview}
-                        className="cursor-pointer text-[11px] font-semibold text-accent-text"
-                      >
-                        Test voice
-                      </button>
-                    </div>
-                    {voices.length === 0 ? (
-                      <p className="mt-2.5 text-xs text-muted">
-                        Using default female-tuned browser voice.
-                      </p>
-                    ) : (
-                      <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                        {voices.slice(0, 12).map((v) => {
-                          const active =
-                            selectedVoiceURI === v.voiceURI ||
-                            (!selectedVoiceURI && voices[0]?.voiceURI === v.voiceURI);
-                          return (
-                            <button
-                              key={v.voiceURI}
-                              type="button"
-                              onClick={() => onSelectVoice(v.voiceURI)}
-                              className={`cursor-pointer flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
-                                active
-                                  ? 'bg-accent/10 font-semibold text-accent-text'
-                                  : 'text-ink hover:bg-canvas'
-                              }`}
-                            >
-                              <span className="truncate">{v.name}</span>
-                              <span className="shrink-0 font-mono text-[10px] opacity-70">
-                                {v.lang}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             )}
 
@@ -509,19 +473,49 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <span>Stats</span>
               </button>
             )}
+
+            {onOpenReplay && (room.lotReplays?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={onOpenReplay}
+                aria-label="Auction lot replay"
+                className="cursor-pointer inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-semibold text-ink"
+              >
+                <History className="h-3.5 w-3.5 text-gold" />
+                <span>Replay</span>
+              </button>
+            )}
           </div>
 
-          {isHost && onUndoLastLot && (
-            <button
-              type="button"
-              onClick={onUndoLastLot}
-              disabled={!room.canUndoLastLot}
-              aria-label="Undo last lot"
-              className="cursor-pointer inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-gold/45 bg-gold-soft px-3 text-[11px] font-semibold text-gold disabled:opacity-35"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              <span>Undo</span>
-            </button>
+          {isHost && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onOpenAccelerated &&
+                room.settings.includeAccelerated &&
+                !room.acceleratedStarted &&
+                (room.phase === 'LIVE' || room.phase === 'PAUSED') && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccelerated}
+                    aria-label="Open accelerated round"
+                    className="cursor-pointer inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-accent/45 bg-accent-soft px-2.5 text-[11px] font-semibold text-accent-text"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Accel</span>
+                  </button>
+                )}
+              {onUndoLastLot && (
+                <button
+                  type="button"
+                  onClick={onUndoLastLot}
+                  disabled={!room.canUndoLastLot}
+                  aria-label="Undo last lot"
+                  className="cursor-pointer inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-gold/45 bg-gold-soft px-3 text-[11px] font-semibold text-gold disabled:opacity-35"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span>Undo</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -637,19 +631,32 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
             {currentPlayer ? (
               <>
                 <div className="flex items-start gap-3.5">
-                  <PlayerAvatar
-                    playerId={currentPlayer.id}
-                    name={currentPlayer.name}
-                    role={currentPlayer.role}
-                    size="xl"
-                    className="!h-[118px] !w-[96px] !rounded-xl border-white/15"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => onInspectPlayer?.(currentPlayer.id)}
+                    aria-label={`View full stats for ${currentPlayer.name}`}
+                    className="cursor-pointer shrink-0 rounded-xl transition-transform active:scale-95"
+                  >
+                    <PlayerAvatar
+                      playerId={currentPlayer.id}
+                      name={currentPlayer.name}
+                      role={currentPlayer.role}
+                      size="xl"
+                      className="!h-[118px] !w-[96px] !rounded-xl border-white/15"
+                    />
+                  </button>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1.5">
-                      <h1 className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white">
-                        {currentPlayer.name}
-                      </h1>
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer?.(currentPlayer.id)}
+                        className="min-w-0 cursor-pointer text-left"
+                      >
+                        <h1 className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white hover:text-stage-highlight">
+                          {currentPlayer.name}
+                        </h1>
+                      </button>
                       {onToggleWatchlist && (
                         <button
                           type="button"
@@ -766,41 +773,84 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                   )}
                 </div>
 
-                {/* 4-Column Stats Row */}
-                <div className="mt-3 grid grid-cols-4 gap-2 border-t border-white/10 pt-3 text-center">
-                  <div>
-                    <div className="font-mono text-[15px] font-bold tabular-nums text-white">
-                      {currentPlayer.stats.matches}
+                {/* Career Stats Row */}
+                {currentPlayer.role === 'AR' ? (
+                  <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-center">
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.matches}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Matches</div>
                     </div>
-                    <div className="text-[10px] text-stage-muted">Mat</div>
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.runs.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Runs</div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.strikeRate.toFixed(1)}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Strike Rate</div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.wickets}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Wickets</div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.economy > 0
+                          ? currentPlayer.stats.economy.toFixed(1)
+                          : '—'}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Economy</div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[14px] font-bold tabular-nums text-white">
+                        {currentPlayer.age}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Age</div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="font-mono text-[15px] font-bold tabular-nums text-white">
-                      {currentPlayer.role === 'BOWL'
-                        ? currentPlayer.stats.wickets
-                        : currentPlayer.stats.runs.toLocaleString()}
+                ) : (
+                  <div className="mt-3 grid grid-cols-4 gap-2 border-t border-white/10 pt-3 text-center">
+                    <div>
+                      <div className="font-mono text-[15px] font-bold tabular-nums text-white">
+                        {currentPlayer.stats.matches}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Mat</div>
                     </div>
-                    <div className="text-[10px] text-stage-muted">
-                      {currentPlayer.role === 'BOWL' ? 'Wkts' : 'Runs'}
+                    <div>
+                      <div className="font-mono text-[15px] font-bold tabular-nums text-white">
+                        {currentPlayer.role === 'BOWL'
+                          ? currentPlayer.stats.wickets
+                          : currentPlayer.stats.runs.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">
+                        {currentPlayer.role === 'BOWL' ? 'Wkts' : 'Runs'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[15px] font-bold tabular-nums text-white">
+                        {currentPlayer.role === 'BOWL'
+                          ? currentPlayer.stats.economy.toFixed(1)
+                          : currentPlayer.stats.strikeRate.toFixed(1)}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">
+                        {currentPlayer.role === 'BOWL' ? 'Econ' : 'SR'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[15px] font-bold tabular-nums text-white">
+                        {currentPlayer.age}
+                      </div>
+                      <div className="text-[10px] text-stage-muted">Age</div>
                     </div>
                   </div>
-                  <div>
-                    <div className="font-mono text-[15px] font-bold tabular-nums text-white">
-                      {currentPlayer.role === 'BOWL'
-                        ? currentPlayer.stats.economy.toFixed(1)
-                        : currentPlayer.stats.strikeRate.toFixed(1)}
-                    </div>
-                    <div className="text-[10px] text-stage-muted">
-                      {currentPlayer.role === 'BOWL' ? 'Econ' : 'SR'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="font-mono text-[15px] font-bold tabular-nums text-white">
-                      {currentPlayer.age}
-                    </div>
-                    <div className="text-[10px] text-stage-muted">Age</div>
-                  </div>
-                </div>
+                )}
 
                 {/* Compact Live Value Meter */}
                 {liveValue && (room.phase === 'LIVE' || room.phase === 'PAUSED') && (
@@ -1035,12 +1085,41 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 Teams
               </button>
             </div>
+            {(spectators.length > 0 || onReleaseTeam) && (
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-subtle pt-2 text-[11px] text-muted">
+                <span className="inline-flex items-center gap-1">
+                  <Eye className="h-3.5 w-3.5 text-accent-text" />
+                  <span>
+                    {spectators.length} spectator{spectators.length === 1 ? '' : 's'} watching
+                  </span>
+                </span>
+                {onReleaseTeam && (
+                  <button
+                    type="button"
+                    onClick={onReleaseTeam}
+                    className="cursor-pointer font-semibold text-muted hover:text-ink"
+                  >
+                    Step down &amp; spectate
+                  </button>
+                )}
+              </div>
+            )}
           </section>
         ) : (
           <section className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5">
-            <div>
-              <div className="text-sm font-bold text-ink">Spectating</div>
-              <div className="text-xs text-muted">Tap any franchise logo above to join.</div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                <Eye className="h-4 w-4 text-accent-text" />
+                <span>Spectating Live</span>
+                {spectators.length > 0 && (
+                  <span className="font-mono text-[11px] font-medium text-muted">
+                    · {spectators.length} watching
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 text-xs text-muted">
+                Chat &amp; react live below, or tap any AI franchise above to claim a seat.
+              </div>
             </div>
             <button
               type="button"
@@ -1116,14 +1195,27 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2.5 text-[11px] text-muted">
                   <span>
                     Top Buy:{' '}
-                    <strong className="text-ink">{awards.mostExpensive.name}</strong>{' '}
+                    <button
+                      type="button"
+                      onClick={() => onInspectPlayer?.(awards.mostExpensive!.playerId)}
+                      className="cursor-pointer font-bold text-ink hover:text-accent-text hover:underline"
+                    >
+                      {awards.mostExpensive.name}
+                    </button>{' '}
                     <span className="font-mono font-semibold text-gold">
                       {formatLakhsToCrores(awards.mostExpensive.priceLakhs)}
                     </span>
                   </span>
                   {awards.steal && awards.steal.playerId !== awards.mostExpensive.playerId && (
                     <span>
-                      Steal: <strong className="text-accent-text">{awards.steal.name}</strong>
+                      Steal:{' '}
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer?.(awards.steal!.playerId)}
+                        className="cursor-pointer font-bold text-accent-text hover:underline"
+                      >
+                        {awards.steal.name}
+                      </button>
                     </span>
                   )}
                 </div>
@@ -1225,14 +1317,18 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
               ) : (
                 <div className="space-y-2">
                   {myTeam.players.map((p) => (
-                    <div
+                    <button
                       key={p.playerId}
-                      className="flex items-center justify-between gap-2.5 rounded-xl bg-canvas px-3 py-2 text-xs"
+                      type="button"
+                      onClick={() => onInspectPlayer?.(p.playerId)}
+                      className="group flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl bg-canvas px-3 py-2 text-left text-xs transition-colors hover:bg-subtle"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-ink">{p.name}</div>
+                          <div className="truncate font-semibold text-ink transition-colors group-hover:text-accent-text">
+                            {p.name}
+                          </div>
                           <div className="text-[11px] text-muted">
                             {p.role} {p.overseas ? '· OS' : ''}
                           </div>
@@ -1241,7 +1337,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                       <span className="font-mono shrink-0 font-bold tabular-nums text-accent-text">
                         {formatLakhsToCrores(p.priceLakhs)}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -1251,7 +1347,7 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
       </div>
 
       {/* Sticky Mobile Bottom Bidding Dock */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-line bg-surface/96 px-3 pt-2.5 pb-safe backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.5)]">
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-line bg-surface/96 px-3 pt-2.5 pb-dock backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.5)]">
         {reactOpen && (
           <div className="mb-2 space-y-1.5 rounded-xl border border-line bg-canvas px-2 py-2">
             <div className="flex items-center justify-between gap-1">
@@ -1386,6 +1482,37 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
           </div>
         )}
 
+        {/* Real-Time Squad Needs & Balance Warnings above Bidding Paddle */}
+        {myTeam && liveSquadStatus && liveSquadStatus.alerts.length > 0 && (
+          <div
+            aria-label="Live squad balance alerts"
+            className="no-scrollbar mb-2 flex items-center gap-2.5 overflow-x-auto border-b border-subtle pb-1.5 text-[11px] font-semibold"
+          >
+            {liveSquadStatus.alerts.slice(0, 4).map((alert, idx) => {
+              const toneClass =
+                alert.tone === 'crimson'
+                  ? 'text-crimson'
+                  : alert.tone === 'gold'
+                    ? 'text-gold'
+                    : alert.tone === 'accent'
+                      ? 'text-accent-text'
+                      : 'text-muted';
+              return (
+                <React.Fragment key={alert.id}>
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="shrink-0 text-divider">
+                      ·
+                    </span>
+                  )}
+                  <span className={`shrink-0 whitespace-nowrap ${toneClass}`}>
+                    {alert.shortText}
+                  </span>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+
         {/* Timer Ring + Primary Raise Paddle + Quick Actions */}
         <div className="flex items-center gap-2.5">
           <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
@@ -1486,7 +1613,9 @@ export const MobileAuctionLayout: React.FC<MobileAuctionLayoutProps> = ({
                 <ArrowLeftRight className="h-4 w-4" />
                 <span className="mt-0.5 text-[10px] font-medium">Trade</span>
                 {incomingTradesCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-crimson" />
+                  <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-crimson px-1 font-mono text-[9px] font-bold leading-none text-white tabular-nums">
+                    {incomingTradesCount}
+                  </span>
                 )}
               </button>
             )}

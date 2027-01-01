@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Gavel,
+  Info,
   Play,
   RotateCcw,
+  ShieldCheck,
   Shuffle,
 } from 'lucide-react';
 import type {
@@ -36,6 +38,9 @@ import { AnimatedNumber } from './AnimatedNumber.tsx';
 import { RoomCodeInput } from './RoomCodeInput.tsx';
 import { PlayerShowdownSection } from './PlayerShowdownSection.tsx';
 import { PursePlannerSection } from './PursePlannerSection.tsx';
+import { PlayerStatsModal } from './PlayerStatsModal.tsx';
+import { SiteAnnouncementBar } from './SiteAnnouncementBar.tsx';
+import type { SiteAnnouncement } from '../firebase/careerService.ts';
 
 const HERO_IMG = '/src/assets/images/stadium_hero_banner_1798376082559.jpg';
 const GAVEL_IMG = '/src/assets/images/auction_gavel_stage_1798376080968.jpg';
@@ -62,6 +67,9 @@ interface HomeViewProps {
   publicRooms: PublicRoomSummary[];
   history: SavedAuctionRecord[];
   managerName?: string;
+  announcement?: SiteAnnouncement | null;
+  isSiteOwner?: boolean;
+  onSaveAnnouncement?: (payload: { text: string; roomCode?: string; active: boolean }) => Promise<void>;
   onEditManagerName?: () => void;
   onQuickPlaySolo: (format: AuctionFormat) => Promise<void>;
   onOpenCreate: (format?: AuctionFormat) => void;
@@ -74,21 +82,21 @@ type SetTabId = Exclude<AuctionSetId, 'UNCAPPED' | 'ACCELERATED'>;
 const AUCTION_SET_TABS: SetTabId[] = [
   'MARQUEE',
   'BATTERS',
-  'WICKETKEEPERS',
   'ALL_ROUNDERS',
+  'WICKETKEEPERS',
   'FAST_BOWLERS',
   'SPINNERS',
   'UNCAPPED_BAT',
-  'UNCAPPED_WK',
   'UNCAPPED_AR',
+  'UNCAPPED_WK',
   'UNCAPPED_FAST',
   'UNCAPPED_SPIN',
 ];
 
 const IPL_RULES_SUMMARY: { title: string; detail: string }[] = [
   {
-    title: '6 Retentions · 5 Cap / 2 UC',
-    detail: 'Capped slabs at ₹18, ₹14, ₹11, ₹18, ₹14 Cr; uncapped Indian picks at ₹4 Cr.',
+    title: '6 Retentions · 5 Cap / 2 IND UC',
+    detail: 'Capped slabs at ₹18, ₹14, ₹11, ₹18, ₹14 Cr; Indian uncapped picks at ₹4 Cr.',
   },
   {
     title: '3-Stage RTM "One Final Hike"',
@@ -132,6 +140,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   publicRooms,
   history,
   managerName,
+  announcement = null,
+  isSiteOwner = false,
+  onSaveAnnouncement,
   onEditManagerName,
   onQuickPlaySolo,
   onOpenCreate,
@@ -145,6 +156,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [highlightTeam, setHighlightTeam] = useState<TeamCode>('RCB');
   const [roleFilter, setRoleFilter] = useState<'ALL' | PlayerRole>('ALL');
   const [activeSetTab, setActiveSetTab] = useState<SetTabId>('MARQUEE');
+  const [statsPlayer, setStatsPlayer] = useState<Player | null>(null);
 
   // Interactive hero lot preview
   const defaultSpotlightPlayers = useMemo(() => {
@@ -263,11 +275,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       shortTitle: 'Mini',
       count: 359,
       unit: 'players',
-      purse: '₹55 Cr',
+      purse: '₹42–72 Cr',
       duration: '~45 min',
-      squad: '359 shortlist · ₹18 Cr overseas cap',
+      squad: 'Carryover cores · ₹18 Cr OS cap',
       blurb:
-        'Real IPL Mini shortlist with RTM disabled and the ₹18 Cr overseas payout cap enforced—every lakh counts into Pass 1 & 2.',
+        'Real IPL Mini Auction: teams start with retained carryover cores, asymmetric ₹42–72 Cr purses, RTM disabled, and the ₹18 Cr overseas payout cap.',
       stars: 'Pant · Shreyas · Arshdeep · Chahal · Buttler · Pooran',
       cta: 'Host Mini Auction',
     },
@@ -291,13 +303,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       num: '05',
       title: 'WPL Stars',
       shortTitle: 'WPL',
-      count: 64,
+      count: 85,
       unit: 'stars',
-      purse: '₹85 Cr',
-      duration: '~14 min',
-      squad: 'Showcase draft',
+      purse: '₹15 Cr',
+      duration: '~15 min',
+      squad: '5 teams · 15–18 squad · Max 6 OS',
       blurb:
-        'Build around Mandhana, Perry, Harmanpreet, Mooney, Kerr, and Sciver-Brunt in a brisk, high-stakes showcase pool.',
+        'Authentic 5-team ₹15 Cr WPL Auction with ₹10L–₹50L base slabs, ₹5L–₹20L bid increments, and an 85-player capped & uncapped pool.',
       stars: 'Mandhana · Perry · Harmanpreet · Mooney · Kerr · Sciver',
       cta: 'Host WPL Stars',
     },
@@ -352,9 +364,46 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const activeFormat = formats.find((f) => f.format === selectedFormat) ?? formats[0];
   const nextMockStep = getBidIncrementLakhs(mockBidLakhs);
   const activeFranchise = FRANCHISE_MAP[highlightTeam];
+  const pinnedOfficialRoom = publicRooms.find((r) => r.isOfficial && r.phase !== 'COMPLETED') ?? null;
 
   return (
     <main className="bc-view-enter pb-4 md:pb-24">
+      {((announcement?.active && announcement.text.trim()) || isSiteOwner || pinnedOfficialRoom) && (
+        <div className="mx-auto max-w-[1560px] space-y-2.5 px-4 pt-3 sm:px-8">
+          {onSaveAnnouncement && (
+            <SiteAnnouncementBar
+              announcement={announcement}
+              isSiteOwner={isSiteOwner}
+              onSaveAnnouncement={onSaveAnnouncement}
+              onJoinRoomCode={onJoinRoomCode}
+            />
+          )}
+          {pinnedOfficialRoom && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/45 bg-gradient-to-r from-gold/14 via-surface to-surface px-4 py-2.5 text-xs">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded border border-gold/45 bg-gold-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold">
+                  <ShieldCheck className="h-3 w-3" />
+                  Official Live
+                </span>
+                <span className="truncate font-semibold text-ink">
+                  {pinnedOfficialRoom.roomName}
+                </span>
+                <span className="hidden font-mono text-[11px] text-muted sm:inline">
+                  {pinnedOfficialRoom.humanCount}/{pinnedOfficialRoom.teamCount} managers · {pinnedOfficialRoom.roomId}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onJoinRoomCode(pinnedOfficialRoom.roomId)}
+                className="cursor-pointer inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-gold px-3 text-[11px] font-bold text-[#050811] hover:bg-gold/90"
+              >
+                <span>Join Tournament</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {!isDesktop && (
         <MobileHomeView
           publicRooms={publicRooms}
@@ -388,6 +437,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           roleFilter={roleFilter}
           onSelectRoleFilter={setRoleFilter}
           watchlistPlayers={watchlistPlayers}
+          onInspectPlayer={(p) => setStatsPlayer(p)}
         />
       )}
 
@@ -420,7 +470,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div aria-hidden="true" className="bc-grain absolute inset-0 opacity-70" />
         </div>
 
-        <div className="relative z-10 mx-auto max-w-[1320px] px-6 pt-10 pb-8 lg:px-8 lg:pt-12 lg:pb-10">
+        <div className="relative z-10 mx-auto max-w-[1560px] px-6 pt-10 pb-8 lg:px-8 lg:pt-12 lg:pb-10">
           <div className="grid items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
             {/* Left 6 Cols: Editorial Statement + Quick Format Switch + Actions */}
             <div className="lg:col-span-6 flex flex-col justify-between">
@@ -633,13 +683,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div key={mockPlayer.id} className="bc-swap-in mt-4 flex flex-1 flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-4">
-                        <PlayerAvatar
-                          playerId={mockPlayer.id}
-                          name={mockPlayer.name}
-                          role={mockPlayer.role}
-                          size="lg"
-                          className="shrink-0 ring-2 ring-white/15"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setStatsPlayer(mockPlayer)}
+                          aria-label={`View full stats for ${mockPlayer.name}`}
+                          className="cursor-pointer shrink-0 rounded-full transition-transform hover:scale-105"
+                        >
+                          <PlayerAvatar
+                            playerId={mockPlayer.id}
+                            name={mockPlayer.name}
+                            role={mockPlayer.role}
+                            size="lg"
+                            className="shrink-0 ring-2 ring-white/15"
+                          />
+                        </button>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
                             <span>{ROLE_LABELS[mockPlayer.role]}</span>
@@ -648,9 +705,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             <span aria-hidden="true">·</span>
                             <span>Age {mockPlayer.age}</span>
                           </div>
-                          <h2 className="font-display truncate text-4xl font-bold leading-none tracking-wide text-white mt-1">
-                            {mockPlayer.name}
-                          </h2>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setStatsPlayer(mockPlayer)}
+                              className="min-w-0 cursor-pointer text-left"
+                            >
+                              <h2 className="font-display truncate text-4xl font-bold leading-none tracking-wide text-white transition-colors hover:text-accent-text">
+                                {mockPlayer.name}
+                              </h2>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStatsPlayer(mockPlayer)}
+                              className="cursor-pointer inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-accent/60 hover:text-accent-text"
+                            >
+                              <Info className="h-3.5 w-3.5" />
+                              <span>Stats</span>
+                            </button>
+                          </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
                             <span>{mockPlayer.specialty}</span>
                             {mockPlayer.franchises.length > 0 && (
@@ -674,34 +747,67 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         </div>
                       </div>
 
-                      {/* 4-Column Career Stats Grid */}
-                      <div className="mt-4 grid grid-cols-4 divide-x divide-white/10 rounded-xl border border-white/10 bg-white/[0.03] py-2.5 text-center tabular-nums">
+                      {/* Career Stats Grid */}
+                      <div
+                        className={`mt-4 grid divide-x divide-white/10 rounded-xl border border-white/10 bg-white/[0.03] py-2.5 text-center tabular-nums ${
+                          mockPlayer.role === 'AR' ? 'grid-cols-5' : 'grid-cols-4'
+                        }`}
+                      >
                         <div className="px-2">
                           <div className="font-mono text-base font-bold text-white">
                             {mockPlayer.stats.matches}
                           </div>
                           <div className="text-[11px] text-slate-400">Matches</div>
                         </div>
-                        <div className="px-2">
-                          <div className="font-mono text-base font-bold text-white">
-                            {mockPlayer.role === 'BOWL'
-                              ? mockPlayer.stats.wickets
-                              : mockPlayer.stats.runs.toLocaleString()}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {mockPlayer.role === 'BOWL' ? 'Wickets' : 'Runs'}
-                          </div>
-                        </div>
-                        <div className="px-2">
-                          <div className="font-mono text-base font-bold text-white">
-                            {mockPlayer.role === 'BOWL'
-                              ? mockPlayer.stats.economy.toFixed(1)
-                              : mockPlayer.stats.strikeRate.toFixed(0)}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {mockPlayer.role === 'BOWL' ? 'Economy' : 'Strike Rate'}
-                          </div>
-                        </div>
+                        {mockPlayer.role === 'AR' ? (
+                          <>
+                            <div className="px-2">
+                              <div className="font-mono text-base font-bold text-white">
+                                {mockPlayer.stats.runs.toLocaleString()}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                Runs · {mockPlayer.stats.strikeRate.toFixed(0)} SR
+                              </div>
+                            </div>
+                            <div className="px-2">
+                              <div className="font-mono text-base font-bold text-white">
+                                {mockPlayer.stats.wickets}
+                              </div>
+                              <div className="text-[11px] text-slate-400">Wickets</div>
+                            </div>
+                            <div className="px-2">
+                              <div className="font-mono text-base font-bold text-white">
+                                {mockPlayer.stats.economy > 0
+                                  ? mockPlayer.stats.economy.toFixed(1)
+                                  : '—'}
+                              </div>
+                              <div className="text-[11px] text-slate-400">Economy</div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="px-2">
+                              <div className="font-mono text-base font-bold text-white">
+                                {mockPlayer.role === 'BOWL'
+                                  ? mockPlayer.stats.wickets
+                                  : mockPlayer.stats.runs.toLocaleString()}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {mockPlayer.role === 'BOWL' ? 'Wickets' : 'Runs'}
+                              </div>
+                            </div>
+                            <div className="px-2">
+                              <div className="font-mono text-base font-bold text-white">
+                                {mockPlayer.role === 'BOWL'
+                                  ? mockPlayer.stats.economy.toFixed(1)
+                                  : mockPlayer.stats.strikeRate.toFixed(0)}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {mockPlayer.role === 'BOWL' ? 'Economy' : 'Strike Rate'}
+                              </div>
+                            </div>
+                          </>
+                        )}
                         <div className="px-2">
                           <div className="font-mono text-base font-bold text-accent-text">
                             {mockPlayer.rating} OVR
@@ -855,7 +961,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 6 Retentions · 3-Stage RTM
               </div>
               <div className="mt-1 text-xs text-slate-400">
-                Max 5 capped + 2 uncapped &amp; One Final Hike RTM flow
+                Max 5 capped + 2 IND uncapped &amp; One Final Hike RTM flow
               </div>
             </div>
             <div className="pl-5">
@@ -873,7 +979,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* =================================================================
           2. OPEN EDITORIAL FORMAT INDEX (Asymmetric, zero box-soup)
       ================================================================= */}
-      <ScrollReveal className="mx-auto max-w-[1320px] px-6 pt-12 lg:px-8 lg:pt-14">
+      <ScrollReveal className="mx-auto max-w-[1560px] px-6 pt-12 lg:px-8 lg:pt-14">
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-14 lg:items-start">
           {/* Left Sticky Showcase */}
           <div className="lg:col-span-5 lg:sticky lg:top-24">
@@ -991,7 +1097,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           2B. INTERACTIVE 11-SET POOL & REAL IPL RULES LEDGER
       ================================================================= */}
       <ScrollReveal
-        className="mx-auto max-w-[1320px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
+        className="mx-auto max-w-[1560px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
         delayMs={40}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1077,21 +1183,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {activeSetPlayers.map((p) => {
                 const isLive = mockPlayer?.id === p.id;
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
-                    onClick={() => {
-                      selectMockPlayer(p);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className={`group cursor-pointer flex flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 ${
+                    className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 ${
                       isLive
                         ? 'border-accent bg-white/[0.09]'
                         : 'border-white/10 bg-white/[0.025] hover:border-white/25 hover:bg-white/[0.05]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setStatsPlayer(p)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                      >
                         <PlayerAvatar
                           playerId={p.id}
                           name={p.name}
@@ -1107,25 +1212,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             {ROLE_LABELS[p.role]} · {p.country}
                           </div>
                         </div>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="font-mono text-sm font-bold tabular-nums text-white/45 group-hover:text-accent-text">
+                          {p.rating}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectMockPlayer(p);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          title="Send to auction block"
+                          aria-label={`Send ${p.name} to auction block`}
+                          className="cursor-pointer rounded-lg p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-stage-gold"
+                        >
+                          <Gavel className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <span className="font-mono text-sm font-bold tabular-nums text-white/45 group-hover:text-accent-text">
-                        {p.rating}
-                      </span>
                     </div>
 
-                    <div className="mt-3 text-xs text-slate-400 truncate">{p.specialty}</div>
+                    <button
+                      type="button"
+                      onClick={() => setStatsPlayer(p)}
+                      className="mt-3 w-full cursor-pointer text-left"
+                    >
+                      <div className="text-xs text-slate-400 truncate">{p.specialty}</div>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-xs tabular-nums">
-                      <span className="text-slate-300">
-                        {p.role === 'BOWL'
-                          ? `${p.stats.wickets} wkts · ${p.stats.economy.toFixed(1)}`
-                          : `${p.stats.runs.toLocaleString()} runs · ${p.stats.strikeRate.toFixed(0)} SR`}
-                      </span>
-                      <span className="font-mono font-semibold text-stage-gold">
-                        {formatLakhsToCrores(p.basePriceLakhs)}
-                      </span>
-                    </div>
-                  </button>
+                      <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-xs tabular-nums">
+                        <span className="text-slate-300">
+                          {p.role === 'BOWL'
+                            ? `${p.stats.wickets} wkts · ${p.stats.economy.toFixed(1)}`
+                            : p.role === 'AR'
+                              ? `${p.stats.runs.toLocaleString()} runs · ${p.stats.wickets} wkts (${p.stats.economy.toFixed(1)})`
+                              : `${p.stats.runs.toLocaleString()} runs · ${p.stats.strikeRate.toFixed(0)} SR`}
+                        </span>
+                        <span className="font-mono font-semibold text-stage-gold">
+                          {formatLakhsToCrores(p.basePriceLakhs)}
+                        </span>
+                      </div>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -1167,7 +1294,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           3. EDITORIAL WATCHLIST GRID ("Who's going big?")
       ================================================================= */}
       <ScrollReveal
-        className="mx-auto max-w-[1320px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
+        className="mx-auto max-w-[1560px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
         delayMs={50}
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -1204,31 +1331,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {watchlistPlayers.map((p) => {
             const isLive = mockPlayer?.id === p.id;
             return (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => {
-                  selectMockPlayer(p);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`group cursor-pointer relative flex flex-col justify-between overflow-hidden rounded-2xl border p-5 text-left transition-all duration-300 hover:-translate-y-1 ${
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-5 text-left transition-all duration-300 hover:-translate-y-1 ${
                   isLive
                     ? 'border-accent bg-gradient-to-b from-white/[0.12] to-white/[0.03]'
                     : 'border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] hover:border-white/25 hover:from-white/[0.09]'
                 }`}
               >
                 <div className="flex items-start justify-between">
-                  <PlayerAvatar
-                    playerId={p.id}
-                    name={p.name}
-                    role={p.role}
-                    size="lg"
-                    className="transition-transform duration-300 group-hover:scale-105"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setStatsPlayer(p)}
+                    className="cursor-pointer rounded-full"
+                    aria-label={`View stats for ${p.name}`}
+                  >
+                    <PlayerAvatar
+                      playerId={p.id}
+                      name={p.name}
+                      role={p.role}
+                      size="lg"
+                      className="transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </button>
                   <div className="text-right">
-                    <span className="font-mono text-2xl font-bold leading-none tabular-nums text-white/40 group-hover:text-accent-text transition-colors">
-                      {p.rating}
-                    </span>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <span className="font-mono text-2xl font-bold leading-none tabular-nums text-white/40 group-hover:text-accent-text transition-colors">
+                        {p.rating}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectMockPlayer(p);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        title="Preview on auction block"
+                        aria-label={`Preview ${p.name} on auction block`}
+                        className="cursor-pointer rounded-lg p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-stage-gold"
+                      >
+                        <Gavel className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     {p.franchises.length > 0 && (
                       <div className="mt-2 flex items-center justify-end gap-1">
                         {p.franchises.slice(0, 2).map((fc) => (
@@ -1244,11 +1387,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={() => setStatsPlayer(p)}
+                  className="mt-5 w-full cursor-pointer text-left"
+                >
                   <div className="text-[11px] font-medium text-muted">
                     {ROLE_LABELS[p.role]} · {p.country}
                   </div>
-                  <div className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white mt-0.5">
+                  <div className="font-display truncate text-[26px] font-bold leading-tight tracking-wide text-white mt-0.5 group-hover:text-accent-text transition-colors">
                     {p.name}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-slate-400">{p.specialty}</div>
@@ -1256,14 +1403,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span className="text-slate-300">
                       {p.role === 'BOWL'
                         ? `${p.stats.wickets} wkts · ${p.stats.economy.toFixed(1)}`
-                        : `${p.stats.runs.toLocaleString()} runs · ${p.stats.strikeRate.toFixed(0)} SR`}
+                        : p.role === 'AR'
+                          ? `${p.stats.runs.toLocaleString()} runs · ${p.stats.wickets} wkts (${p.stats.economy.toFixed(1)})`
+                          : `${p.stats.runs.toLocaleString()} runs · ${p.stats.strikeRate.toFixed(0)} SR`}
                     </span>
                     <span className="font-mono font-semibold text-gold">
                       {formatLakhsToCrores(p.basePriceLakhs)}
                     </span>
                   </div>
-                </div>
-              </button>
+                </button>
+              </div>
             );
           })}
         </div>
@@ -1300,7 +1449,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           4. ASYMMETRIC LIVE ROOMS + FULL-BLEED MINI-GAME PROMOS (7 / 5)
       ================================================================= */}
       <ScrollReveal
-        className="mx-auto max-w-[1320px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
+        className="mx-auto max-w-[1560px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
         delayMs={60}
       >
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-10 lg:items-stretch">
@@ -1448,7 +1597,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         const totalBadges = history.reduce((sum, r) => sum + (r.badges?.length ?? 0), 0);
         return (
           <ScrollReveal
-            className="mx-auto max-w-[1320px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
+            className="mx-auto max-w-[1560px] border-t border-white/10 mt-12 px-6 pt-10 lg:mt-16 lg:px-8 lg:pt-12"
             delayMs={70}
           >
             <h2 className="font-display text-4xl font-bold leading-none tracking-wide text-ink sm:text-5xl">
@@ -1542,7 +1691,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* =================================================================
           6. QUIET DESKTOP FOOTER
       ================================================================= */}
-      <footer className="mx-auto max-w-[1320px] border-t border-white/10 mt-14 px-6 pt-8 lg:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
+      <footer className="mx-auto max-w-[1560px] border-t border-white/10 mt-14 px-6 pt-8 lg:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
         <div className="flex items-center gap-2.5">
           <img
             src="/assets/aistudio/image_ecc051bb.png"
@@ -1596,6 +1745,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </footer>
       </div>
       )}
+
+      <PlayerStatsModal player={statsPlayer} onClose={() => setStatsPlayer(null)} />
     </main>
   );
 };

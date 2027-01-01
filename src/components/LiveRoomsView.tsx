@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw, ArrowRight, Users, Plus, Search, X } from 'lucide-react';
+import { RefreshCw, ArrowRight, Users, Plus, Pin, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { AuctionFormat, PublicRoomSummary } from '../shared/types.ts';
 import { SET_LABELS } from '../shared/types.ts';
 import { RoomCodeInput } from './RoomCodeInput.tsx';
@@ -7,6 +7,8 @@ import { RoomCodeInput } from './RoomCodeInput.tsx';
 interface LiveRoomsViewProps {
   rooms: PublicRoomSummary[];
   loading: boolean;
+  isSiteOwner?: boolean;
+  onCloseRoom?: (roomId: string) => Promise<void>;
   onRefresh: () => void;
   onJoinRoom: (roomId: string) => void;
   onOpenCreate: () => void;
@@ -29,12 +31,16 @@ const PHASE_LABEL: Record<PublicRoomSummary['phase'], { label: string; color: st
 export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
   rooms,
   loading,
+  isSiteOwner = false,
+  onCloseRoom,
   onRefresh,
   onJoinRoom,
   onOpenCreate,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [formatFilter, setFormatFilter] = useState<'ALL' | AuctionFormat>('ALL');
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
+  const [closingId, setClosingId] = useState<string | null>(null);
 
   const q = searchQuery.trim().toLowerCase();
   const filteredRooms = rooms.filter((r) => {
@@ -46,7 +52,7 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
   });
 
   return (
-    <main className="bc-view-enter mx-auto max-w-[1320px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8 md:pb-20">
+    <main className="bc-view-enter mx-auto max-w-[1560px] px-4 pb-24 pt-5 sm:px-8 sm:pt-8 md:pb-20">
       {/* Header */}
       <div className="flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -203,17 +209,72 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                 data-cursor-glow
                 data-cursor-tilt
                 data-tilt-max="2"
-                className="bc-rise bc-card-lift flex flex-col justify-between rounded-2xl border border-line bg-surface p-6 hover:border-input-line"
+                className={`bc-rise bc-card-lift flex flex-col justify-between rounded-2xl border bg-surface p-6 ${
+                  room.isOfficial
+                    ? 'border-gold/55 ring-1 ring-gold/20'
+                    : 'border-line hover:border-input-line'
+                }`}
                 style={{ '--bc-delay': `${Math.min(idx * 55, 360)}ms` } as React.CSSProperties}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                    <span className={`${phaseInfo.color} ${isLivePhase ? 'bc-live-pulse' : ''}`}>
-                      {phaseInfo.label}
-                    </span>
-                    <span className="font-mono tracking-wider text-muted">
-                      {room.roomId}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`${phaseInfo.color} ${isLivePhase ? 'bc-live-pulse' : ''}`}>
+                        {phaseInfo.label}
+                      </span>
+                      {room.isOfficial && (
+                        <span className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold">
+                          <Pin className="h-2.5 w-2.5" />
+                          <ShieldCheck className="h-3 w-3" />
+                          Official
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono tracking-wider text-muted">
+                        {room.roomId}
+                      </span>
+                      {isSiteOwner && onCloseRoom && (
+                        confirmCloseId === room.roomId ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={closingId === room.roomId}
+                              onClick={async () => {
+                                setClosingId(room.roomId);
+                                try {
+                                  await onCloseRoom(room.roomId);
+                                } finally {
+                                  setClosingId(null);
+                                  setConfirmCloseId(null);
+                                }
+                              }}
+                              className="cursor-pointer rounded bg-crimson px-1.5 py-0.5 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-50"
+                            >
+                              Close
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCloseId(null)}
+                              aria-label="Cancel close room"
+                              className="cursor-pointer p-0.5 text-muted hover:text-ink"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCloseId(room.roomId)}
+                            title="Close stuck room"
+                            aria-label={`Close room ${room.roomId}`}
+                            className="cursor-pointer rounded p-1 text-muted transition-colors hover:bg-crimson-soft hover:text-crimson"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
 
                   <h3 className="font-display mt-2.5 text-2xl font-bold tracking-wide text-ink">
@@ -229,6 +290,9 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                         <span>Managers</span>
                         <span className="font-mono font-semibold text-ink tabular-nums">
                           {room.humanCount}/{room.teamCount}
+                          {(room.spectatorCount ?? 0) > 0
+                            ? ` · ${room.spectatorCount} watching`
+                            : ''}
                         </span>
                       </div>
                       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
@@ -259,9 +323,15 @@ export const LiveRoomsView: React.FC<LiveRoomsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onJoinRoom(room.roomId)}
-                  className="bc-cta-shimmer group cursor-pointer mt-6 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-accent-ink hover:bg-accent-hover active:scale-[0.98]"
+                  className={`bc-cta-shimmer group cursor-pointer mt-6 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full px-4 text-sm font-bold active:scale-[0.98] ${
+                    room.humanCount >= room.teamCount
+                      ? 'border border-accent/45 bg-accent-soft text-accent-text hover:bg-accent/20'
+                      : 'bg-accent text-accent-ink hover:bg-accent-hover'
+                  }`}
                 >
-                  <span>Enter Room</span>
+                  <span>
+                    {room.humanCount >= room.teamCount ? 'Spectate Live' : 'Enter Room'}
+                  </span>
                   <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </button>
               </div>

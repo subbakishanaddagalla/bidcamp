@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { Gavel, Users, Grid3X3, HelpCircle, User, LogOut } from 'lucide-react';
+import { Gavel, Users, Grid3X3, HelpCircle, Trophy, User, LogOut } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 
-export type AppView = 'home' | 'rooms' | 'auction' | 'grid' | 'oddoneout';
+export type AppView = 'home' | 'rooms' | 'auction' | 'grid' | 'oddoneout' | 'leaderboard';
 
 interface NavbarProps {
   activeView: AppView;
@@ -10,6 +10,9 @@ interface NavbarProps {
   activeRoomId?: string | null;
   onLeaveRoom?: () => void;
   managerName?: string;
+  userPhotoURL?: string | null;
+  isSignedIn?: boolean;
+  onOpenProfile?: () => void;
   onEditManagerName?: () => void;
   onNavigate: (view: AppView) => void;
   onOpenCreate: () => void;
@@ -21,6 +24,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeRoomId,
   onLeaveRoom,
   managerName,
+  userPhotoURL,
+  isSignedIn,
+  onOpenProfile,
   onEditManagerName,
   onNavigate,
   onOpenCreate,
@@ -28,6 +34,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems: { id: AppView; label: string }[] = [
     { id: inActiveRoom ? 'auction' : 'home', label: inActiveRoom ? 'Live Table' : 'Home' },
     { id: 'rooms', label: 'Rooms' },
+    { id: 'leaderboard', label: 'Rankings' },
     { id: 'grid', label: 'Cricket Grid' },
     { id: 'oddoneout', label: 'Odd One Out' },
   ];
@@ -62,7 +69,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 h-14 sm:h-16 border-b border-line bg-canvas/90 backdrop-blur-xl transition-colors duration-200 overflow-x-clip">
-      <div className="mx-auto flex h-full max-w-[1320px] items-center justify-between gap-1.5 sm:gap-8 px-2.5 sm:px-8">
+      <div className="mx-auto flex h-full max-w-[1560px] items-center justify-between gap-1.5 sm:gap-8 px-2.5 sm:px-8">
         {/* Zone 1: Wordmark + creator signature */}
         <button
           type="button"
@@ -112,18 +119,27 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <PWAInstallButton compact={inActiveRoom} />
 
-          {managerName && (
+          {(managerName || isSignedIn) && (
             <button
               type="button"
-              onClick={onEditManagerName}
-              title="Change manager name"
+              onClick={onOpenProfile ?? onEditManagerName}
+              title={isSignedIn ? 'Open career profile' : 'Sign in or change manager name'}
               className="cursor-pointer flex h-9 w-9 sm:h-auto sm:w-auto sm:min-h-[40px] items-center justify-center gap-2 rounded-lg p-0 sm:px-2 sm:py-1.5 text-left transition-colors hover:bg-subtle active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-subtle font-mono text-[11px] font-bold text-accent-text">
-                {initials || <User className="h-3.5 w-3.5" />}
-              </span>
+              {userPhotoURL ? (
+                <img
+                  src={userPhotoURL}
+                  alt={managerName || 'Profile'}
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-full object-cover ring-1 ring-accent/50"
+                />
+              ) : (
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-subtle font-mono text-[11px] font-bold text-accent-text">
+                  {initials || <User className="h-3.5 w-3.5" />}
+                </span>
+              )}
               <span className="hidden sm:inline max-w-[120px] truncate text-xs font-semibold text-ink">
-                {managerName}
+                {managerName || 'Profile'}
               </span>
             </button>
           )}
@@ -177,6 +193,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const items: { id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: inActiveRoom ? 'auction' : 'home', label: inActiveRoom ? 'Table' : 'Home', icon: Gavel },
     { id: 'rooms', label: 'Rooms', icon: Users },
+    { id: 'leaderboard', label: 'Ranks', icon: Trophy },
     { id: 'grid', label: 'Grid', icon: Grid3X3 },
     { id: 'oddoneout', label: 'Quiz', icon: HelpCircle },
   ];
@@ -186,7 +203,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       aria-label="Mobile navigation"
       className="pb-safe fixed bottom-2 left-3 right-3 z-40 rounded-2xl border border-white/12 bg-surface/88 backdrop-blur-xl shadow-[0_12px_34px_rgba(0,0,0,0.58)] md:hidden transition-colors duration-200"
     >
-      <div className="grid h-[54px] grid-cols-4 items-center gap-1 px-1.5">
+      <div className="grid h-[54px] grid-cols-5 items-center gap-1 px-1.5">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;

@@ -1,0 +1,362 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSiteOwner() {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'kishanaddagalla@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGrade(g) {
+      return g is string && g in ['S', 'A+', 'A', 'B+', 'B', 'C', 'DQ', '-'];
+    }
+
+    function isValidFormat(f) {
+      return f is string && f in ['EXPRESS', 'MINI', 'MEGA', 'LEGENDS', 'WPL'];
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 512 && (url == '' || url.matches('^https://.*'));
+    }
+
+    function isValidResultIdField(id) {
+      return id is string && id.size() <= 32 && (id == '' || id.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidProfile(data, expectedUid) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'photoURL', 'isPublic',
+        'auctionsPlayed', 'trophies', 'podiums', 'winRatePct',
+        'multiplayerWins', 'multiplayerPlayed',
+        'bestXiScore', 'bestXiGrade', 'bestXiTeamCode', 'bestXiRoomName',
+        'bestStealName', 'bestStealRating', 'bestStealPriceLakhs',
+        'bestStealValueIndex', 'bestStealTeamCode', 'lastResultId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'photoURL', 'isPublic',
+        'auctionsPlayed', 'trophies', 'podiums', 'winRatePct',
+        'multiplayerWins', 'multiplayerPlayed',
+        'bestXiScore', 'bestXiGrade', 'bestXiTeamCode', 'bestXiRoomName',
+        'bestStealName', 'bestStealRating', 'bestStealPriceLakhs',
+        'bestStealValueIndex', 'bestStealTeamCode', 'lastResultId',
+        'isVerifiedHost', 'isHidden',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32 &&
+      isValidPhotoUrl(data.photoURL) &&
+      data.isPublic is bool &&
+      (!('isVerifiedHost' in data) || data.isVerifiedHost is bool) &&
+      (!('isHidden' in data) || data.isHidden is bool) &&
+      data.auctionsPlayed is int && data.auctionsPlayed >= 0 && data.auctionsPlayed <= 100000 &&
+      data.trophies is int && data.trophies >= 0 && data.trophies <= data.auctionsPlayed &&
+      data.podiums is int && data.podiums >= 0 && data.podiums <= data.auctionsPlayed &&
+      data.winRatePct is number && data.winRatePct >= 0 && data.winRatePct <= 100 &&
+      data.multiplayerWins is int && data.multiplayerWins >= 0 && data.multiplayerWins <= data.trophies &&
+      data.multiplayerPlayed is int && data.multiplayerPlayed >= 0 && data.multiplayerPlayed <= data.auctionsPlayed &&
+      data.bestXiScore is int && data.bestXiScore >= 0 && data.bestXiScore <= 100 &&
+      isValidGrade(data.bestXiGrade) &&
+      data.bestXiTeamCode is string && data.bestXiTeamCode.size() <= 8 &&
+      data.bestXiRoomName is string && data.bestXiRoomName.size() <= 64 &&
+      data.bestStealName is string && data.bestStealName.size() <= 64 &&
+      data.bestStealRating is int && data.bestStealRating >= 0 && data.bestStealRating <= 100 &&
+      data.bestStealPriceLakhs is int && data.bestStealPriceLakhs >= 0 && data.bestStealPriceLakhs <= 20000 &&
+      data.bestStealValueIndex is number && data.bestStealValueIndex >= 0 && data.bestStealValueIndex <= 1000 &&
+      data.bestStealTeamCode is string && data.bestStealTeamCode.size() <= 8 &&
+      isValidResultIdField(data.lastResultId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isInitialProfileCounters(data) {
+      return data.auctionsPlayed == 0 &&
+        data.trophies == 0 &&
+        data.podiums == 0 &&
+        data.winRatePct == 0 &&
+        data.multiplayerWins == 0 &&
+        data.multiplayerPlayed == 0 &&
+        data.bestXiScore == 0 &&
+        data.bestXiGrade == '-' &&
+        data.bestXiTeamCode == '' &&
+        data.bestXiRoomName == '' &&
+        data.bestStealName == '' &&
+        data.bestStealRating == 0 &&
+        data.bestStealPriceLakhs == 0 &&
+        data.bestStealValueIndex == 0 &&
+        data.bestStealTeamCode == '' &&
+        data.lastResultId == '';
+    }
+
+    function isValidAuctionResult(data, expectedUid, expectedResultId) {
+      return data.keys().hasAll([
+        'uid', 'roomId', 'roomName', 'format', 'teamCode',
+        'rank', 'totalTeams', 'humanTeams', 'score', 'grade',
+        'playersBought', 'purseLeftLakhs', 'disqualified', 'won',
+        'topBuyName', 'topBuyPriceLakhs',
+        'stealName', 'stealRating', 'stealPriceLakhs', 'stealValueIndex',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'roomId', 'roomName', 'format', 'teamCode',
+        'rank', 'totalTeams', 'humanTeams', 'score', 'grade',
+        'playersBought', 'purseLeftLakhs', 'disqualified', 'won',
+        'topBuyName', 'topBuyPriceLakhs',
+        'stealName', 'stealRating', 'stealPriceLakhs', 'stealValueIndex',
+        'createdAt'
+      ]) &&
+      data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+      data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 32 &&
+      data.roomId.matches('^[a-zA-Z0-9_\\-]+$') && data.roomId == expectedResultId &&
+      data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 64 &&
+      isValidFormat(data.format) &&
+      data.teamCode is string && data.teamCode.size() >= 2 && data.teamCode.size() <= 8 &&
+      data.teamCode.matches('^[A-Z]+$') &&
+      data.rank is int && data.rank >= 1 && data.rank <= 20 &&
+      data.totalTeams is int && data.totalTeams >= 2 && data.totalTeams <= 20 &&
+      data.humanTeams is int && data.humanTeams >= 1 && data.humanTeams <= 20 &&
+      data.score is int && data.score >= 0 && data.score <= 100 &&
+      isValidGrade(data.grade) &&
+      data.playersBought is int && data.playersBought >= 0 && data.playersBought <= 35 &&
+      data.purseLeftLakhs is int && data.purseLeftLakhs >= 0 && data.purseLeftLakhs <= 50000 &&
+      data.disqualified is bool &&
+      data.won is bool && (data.won == (data.rank == 1 && !data.disqualified)) &&
+      data.topBuyName is string && data.topBuyName.size() <= 64 &&
+      data.topBuyPriceLakhs is int && data.topBuyPriceLakhs >= 0 && data.topBuyPriceLakhs <= 20000 &&
+      data.stealName is string && data.stealName.size() <= 64 &&
+      data.stealRating is int && data.stealRating >= 0 && data.stealRating <= 100 &&
+      data.stealPriceLakhs is int && data.stealPriceLakhs >= 0 && data.stealPriceLakhs <= 20000 &&
+      data.stealValueIndex is number && data.stealValueIndex >= 0 && data.stealValueIndex <= 1000 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidPrivateUser(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 254 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonDoc(data) {
+      return data.keys().hasAll([
+        'seasonNumber', 'label', 'isCurrent',
+        'championUid', 'championName', 'championTrophies',
+        'championWinRatePct', 'championBestXiScore', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'seasonNumber', 'label', 'isCurrent',
+        'championUid', 'championName', 'championTrophies',
+        'championWinRatePct', 'championBestXiScore', 'updatedAt'
+      ]) &&
+      data.seasonNumber is int && data.seasonNumber >= 1 && data.seasonNumber <= 999 &&
+      data.label is string && data.label.size() >= 1 && data.label.size() <= 32 &&
+      data.isCurrent is bool &&
+      data.championUid is string && data.championUid.size() <= 128 &&
+      data.championName is string && data.championName.size() <= 32 &&
+      data.championTrophies is int && data.championTrophies >= 0 && data.championTrophies <= 100000 &&
+      data.championWinRatePct is number && data.championWinRatePct >= 0 && data.championWinRatePct <= 100 &&
+      data.championBestXiScore is int && data.championBestXiScore >= 0 && data.championBestXiScore <= 100 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['text', 'roomCode', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['text', 'roomCode', 'active', 'updatedAt']) &&
+        data.text is string && data.text.size() <= 140 &&
+        data.roomCode is string && data.roomCode.size() <= 12 &&
+        (data.roomCode == '' || data.roomCode.matches('^[A-Z0-9]+$')) &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function matchesAtomicResult(userId, beforeData, afterData) {
+      let resultPath = /databases/$(database)/documents/profiles/$(userId)/results/$(afterData.lastResultId);
+      let res = getAfter(resultPath).data;
+      let wonDelta = res.won ? 1 : 0;
+      let podiumDelta = (!res.disqualified && res.rank <= 3) ? 1 : 0;
+      let mpPlayedDelta = res.humanTeams >= 2 ? 1 : 0;
+      let mpWinDelta = (res.won && res.humanTeams >= 2) ? 1 : 0;
+      let expectedWinRate = (afterData.trophies * 100.0) / afterData.auctionsPlayed;
+      return afterData.lastResultId.size() >= 1 &&
+        afterData.lastResultId != beforeData.lastResultId &&
+        !exists(resultPath) &&
+        existsAfter(resultPath) &&
+        afterData.auctionsPlayed == beforeData.auctionsPlayed + 1 &&
+        afterData.trophies == beforeData.trophies + wonDelta &&
+        afterData.podiums == beforeData.podiums + podiumDelta &&
+        afterData.multiplayerPlayed == beforeData.multiplayerPlayed + mpPlayedDelta &&
+        afterData.multiplayerWins == beforeData.multiplayerWins + mpWinDelta &&
+        afterData.winRatePct >= expectedWinRate - 0.6 &&
+        afterData.winRatePct <= expectedWinRate + 0.6 &&
+        afterData.bestXiScore >= beforeData.bestXiScore &&
+        afterData.bestStealValueIndex >= beforeData.bestStealValueIndex;
+    }
+
+    // ==================== PUBLIC PROFILES & LEADERBOARD ====================
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isSiteOwner() ||
+        (resource != null && existing().isPublic == true && (!('isHidden' in existing()) || existing().isHidden == false))
+      );
+
+      allow list: if isSiteOwner() || (
+        existing().isPublic == true
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidProfile(incoming(), request.auth.uid) &&
+        isInitialProfileCounters(incoming()) &&
+        (!('isHidden' in incoming()) || incoming().isHidden == false) &&
+        (!('isVerifiedHost' in incoming()) || incoming().isVerifiedHost == false || isSiteOwner()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1 (Owner): Update display identity or leaderboard privacy
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'isPublic', 'updatedAt'])
+          ) ||
+          // Action 2 (Owner): Atomically record exactly one completed auction result
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'auctionsPlayed', 'trophies', 'podiums', 'winRatePct',
+              'multiplayerWins', 'multiplayerPlayed',
+              'bestXiScore', 'bestXiGrade', 'bestXiTeamCode', 'bestXiRoomName',
+              'bestStealName', 'bestStealRating', 'bestStealPriceLakhs',
+              'bestStealValueIndex', 'bestStealTeamCode', 'lastResultId',
+              'updatedAt'
+            ]) &&
+            matchesAtomicResult(userId, existing(), incoming())
+          ) ||
+          // Action 3 (Site Owner Only): Inline moderation, rename & Creator/Host badge management
+          (
+            isSiteOwner() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'isPublic', 'isHidden', 'isVerifiedHost', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSiteOwner() && isValidId(userId);
+
+      // Immutable Auction Result History Subcollection (Master Gate checks parent profile)
+      match /results/{resultId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(resultId) &&
+          (resource == null || existing().uid == request.auth.uid) &&
+          exists(/databases/$(database)/documents/profiles/$(userId));
+
+        allow list: if isOwner(userId) && isValidId(userId) &&
+          existing().uid == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(resultId) &&
+          isOwner(userId) &&
+          isValidAuctionResult(incoming(), request.auth.uid, resultId) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/profiles/$(userId)) &&
+          getAfter(/databases/$(database)/documents/profiles/$(userId)).data.lastResultId == resultId &&
+          getAfter(/databases/$(database)/documents/profiles/$(userId)).data.auctionsPlayed ==
+            get(/databases/$(database)/documents/profiles/$(userId)).data.auctionsPlayed + 1;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ==================== PRIVATE USER PII ====================
+    match /users_private/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidPrivateUser(incoming(), request.auth.uid) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidPrivateUser(incoming(), request.auth.uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().email == request.auth.token.email &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ==================== SEASONS & CHAMPIONS ARCHIVE ====================
+    match /seasons/{seasonId} {
+      allow get: if isValidId(seasonId);
+      allow list: if existing().seasonNumber >= 1;
+
+      allow create, update: if isSiteOwner() &&
+        isValidId(seasonId) &&
+        isValidSeasonDoc(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ==================== SITE ANNOUNCEMENT BANNER ====================
+    match /config/announcement {
+      allow get: if true;
+      allow list: if false;
+
+      allow create, update: if isSiteOwner() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isSiteOwner();
+    }
+  }
+}

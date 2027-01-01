@@ -679,5 +679,24 @@ export function playLightningCrackSound(mode: 'SOLD' | 'UNSOLD'): void {
   }
 }
 
+export function playTradeNotificationSound(kind: 'INCOMING' | 'ACCEPTED' | 'REJECTED'): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  if (kind === 'INCOMING') {
+    playTone(ctx, 783.99, now, 0.11, 'triangle', 0.085);
+    playTone(ctx, 1046.5, now + 0.09, 0.13, 'triangle', 0.09);
+    playTone(ctx, 1318.5, now + 0.19, 0.24, 'sine', 0.085);
+  } else if (kind === 'ACCEPTED') {
+    playTone(ctx, 523.25, now, 0.12, 'triangle', 0.075);
+    playTone(ctx, 659.25, now + 0.09, 0.12, 'triangle', 0.08);
+    playTone(ctx, 783.99, now + 0.18, 0.28, 'sine', 0.085);
+  } else {
+    playTone(ctx, 392, now, 0.12, 'triangle', 0.065);
+    playTone(ctx, 293.66, now + 0.11, 0.22, 'triangle', 0.06);
+  }
+}
+
 
 

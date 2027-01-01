@@ -59,7 +59,8 @@ export function estimatePlayerMarketValue(
     scaled = scaled * 0.65 + compAvg * 0.35;
   }
 
-  return Math.max(20, Math.round(scaled / 10) * 10);
+  const minFloor = player.basePriceLakhs || 10;
+  return Math.max(minFloor, Math.round(scaled / 5) * 5);
 }
 
 export interface LiveValueAssessment {

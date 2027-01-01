@@ -134,40 +134,75 @@ export const HammerDownOverlay: React.FC<HammerDownOverlayProps> = ({
                 {player.name}
               </div>
 
-              <div className="mt-3 grid grid-cols-4 gap-1.5 rounded-lg bg-canvas px-2.5 py-2 text-center">
-                <div>
-                  <div className="font-mono text-xs font-bold tabular-nums text-ink">
-                    {player.stats.matches}
+              {player.role === 'AR' ? (
+                <div className="mt-3 grid grid-cols-5 gap-1.5 rounded-lg bg-canvas px-2.5 py-2 text-center">
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.matches}
+                    </div>
+                    <div className="text-[10px] text-muted">Mat</div>
                   </div>
-                  <div className="text-[10px] text-muted">Mat</div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.runs.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-muted">Runs</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.strikeRate.toFixed(0)}
+                    </div>
+                    <div className="text-[10px] text-muted">SR</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.wickets}
+                    </div>
+                    <div className="text-[10px] text-muted">Wkts</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.economy > 0 ? player.stats.economy.toFixed(1) : '—'}
+                    </div>
+                    <div className="text-[10px] text-muted">Econ</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="font-mono text-xs font-bold tabular-nums text-ink">
-                    {player.role === 'BOWL'
-                      ? player.stats.wickets
-                      : player.stats.runs.toLocaleString()}
+              ) : (
+                <div className="mt-3 grid grid-cols-4 gap-1.5 rounded-lg bg-canvas px-2.5 py-2 text-center">
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.stats.matches}
+                    </div>
+                    <div className="text-[10px] text-muted">Mat</div>
                   </div>
-                  <div className="text-[10px] text-muted">
-                    {player.role === 'BOWL' ? 'Wkts' : 'Runs'}
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.role === 'BOWL'
+                        ? player.stats.wickets
+                        : player.stats.runs.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-muted">
+                      {player.role === 'BOWL' ? 'Wkts' : 'Runs'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.role === 'BOWL'
+                        ? player.stats.economy.toFixed(1)
+                        : player.stats.strikeRate.toFixed(1)}
+                    </div>
+                    <div className="text-[10px] text-muted">
+                      {player.role === 'BOWL' ? 'Econ' : 'SR'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-xs font-bold tabular-nums text-ink">
+                      {player.age}
+                    </div>
+                    <div className="text-[10px] text-muted">Age</div>
                   </div>
                 </div>
-                <div>
-                  <div className="font-mono text-xs font-bold tabular-nums text-ink">
-                    {player.role === 'BOWL'
-                      ? player.stats.economy.toFixed(1)
-                      : player.stats.strikeRate.toFixed(1)}
-                  </div>
-                  <div className="text-[10px] text-muted">
-                    {player.role === 'BOWL' ? 'Econ' : 'SR'}
-                  </div>
-                </div>
-                <div>
-                  <div className="font-mono text-xs font-bold tabular-nums text-ink">
-                    {player.age}
-                  </div>
-                  <div className="text-[10px] text-muted">Age</div>
-                </div>
-              </div>
+              )}
             </div>
           </div>
 

@@ -86,6 +86,7 @@ export const MINI_OVERSEAS_FEE_CAP_LAKHS = 1800; // ₹18 Cr max overseas payout
 export const MAX_ACCELERATED_NOMINATIONS_PER_TEAM = 5;
 
 export const OFFICIAL_BASE_PRICE_SLABS_LAKHS = [30, 40, 50, 75, 100, 125, 150, 200] as const;
+export const OFFICIAL_WPL_BASE_PRICE_SLABS_LAKHS = [10, 20, 30, 40, 50] as const;
 
 export function getMinSpendLakhs(initialPurseLakhs: number): number {
   return Math.round((initialPurseLakhs * MIN_PURSE_SPEND_PCT) / 100);
@@ -217,6 +218,52 @@ export interface ChatMessage {
   teamCode: TeamCode | null;
   text: string;
   timestamp: number;
+  channel?: 'ROOM' | 'TRADE';
+  targetTeamCode?: TeamCode | null;
+}
+
+export interface SpectatorInfo {
+  sessionId: string;
+  name: string;
+  joinedAt: number;
+}
+
+export type LotReplayStepType =
+  | 'OPEN'
+  | 'BID'
+  | 'RTM_CALL'
+  | 'RTM_HIKE'
+  | 'RTM_MATCH'
+  | 'RTM_DECLINE'
+  | 'SEALED_WIN'
+  | 'SOLD'
+  | 'UNSOLD';
+
+export interface LotReplayStep {
+  stepIndex: number;
+  type: LotReplayStepType;
+  teamCode: TeamCode | null;
+  amountLakhs: number;
+  note?: string;
+  timestamp: number;
+}
+
+export interface LotReplayEntry {
+  id: string;
+  lotNumber: number;
+  playerId: string;
+  playerName: string;
+  role: PlayerRole;
+  setId: AuctionSetId;
+  basePriceLakhs: number;
+  finalPriceLakhs: number;
+  status: 'SOLD' | 'UNSOLD' | 'RTM';
+  winnerTeam: TeamCode | null;
+  rtmTeam?: TeamCode | null;
+  teamsInvolved: TeamCode[];
+  bidCount: number;
+  steps: LotReplayStep[];
+  endedAt: number;
 }
 
 export type RtmStage = 'RTM_CALL' | 'FINAL_HIKE' | 'FINAL_MATCH';
@@ -319,12 +366,15 @@ export interface AuctionSettings {
   includeAiPlayers: boolean;
   enforceMin18Rule: boolean;
   auctioneerMode?: AuctioneerMode;
+  isOfficial?: boolean;
 }
 
 export interface RoomState {
   roomId: string;
   roomName: string;
   hostSessionId: string;
+  hostUid?: string | null;
+  hostIsOwner?: boolean;
   phase: RoomPhase;
   settings: AuctionSettings;
   teams: TeamSlotState[];
@@ -363,11 +413,25 @@ export interface RoomState {
   tradeWindowEndsAt?: number | null;
   tradeWindowRemainingSec?: number;
   biddingWars?: BiddingWarHighlight[];
+  lotReplays?: LotReplayEntry[];
+  spectators?: SpectatorInfo[];
+  tradeChat?: ChatMessage[];
   badges?: ManagerBadge[];
   sealedBidWinners?: string[];
   retentionChoices?: Partial<Record<TeamCode, string[]>>;
+  retentionConfirmed?: Partial<Record<TeamCode, boolean>>;
   canUndoLastLot?: boolean;
   lastUndoLabel?: string | null;
+  chatMuted?: boolean;
+  roomLocked?: boolean;
+  hostAnnouncement?: HostAnnouncement | null;
+}
+
+export interface HostAnnouncement {
+  id: string;
+  text: string;
+  senderName: string;
+  timestamp: number;
 }
 
 export interface PublicRoomSummary {
@@ -376,11 +440,13 @@ export interface PublicRoomSummary {
   format: AuctionFormat;
   phase: RoomPhase;
   humanCount: number;
+  spectatorCount?: number;
   teamCount: number;
   currentSet: AuctionSetId | null;
   soldCount: number;
   totalPoolSize: number;
   createdAt: number;
+  isOfficial?: boolean;
 }
 
 export interface CustomPlayerInput {
@@ -399,12 +465,18 @@ export interface ClientToServerMessage {
     | 'room:release_team'
     | 'room:toggle_retentions'
     | 'room:toggle_retention_pick'
+    | 'room:confirm_retention'
     | 'room:toggle_ai_players'
     | 'room:toggle_min18_rule'
     | 'room:add_custom_player'
+    | 'room:toggle_chat_mute'
+    | 'room:toggle_lock'
+    | 'room:kick_team'
+    | 'room:host_announce'
     | 'auction:start'
     | 'auction:lock_retentions'
     | 'auction:undo_last_lot'
+    | 'auction:reauction_player'
     | 'auction:bid'
     | 'auction:rtm_decision'
     | 'auction:rtm_hike'
@@ -412,6 +484,7 @@ export interface ClientToServerMessage {
     | 'auction:resume'
     | 'auction:skip'
     | 'auction:submit_nominations'
+    | 'auction:open_accelerated'
     | 'auction:start_accelerated'
     | 'auction:start_sealed_bid'
     | 'auction:submit_sealed_bid'
@@ -421,6 +494,7 @@ export interface ClientToServerMessage {
     | 'trade:propose'
     | 'trade:respond'
     | 'chat:send'
+    | 'chat:delete'
     | 'reaction:send'
     | 'soundboard:send'
     | 'bluff:send'
@@ -434,6 +508,7 @@ export interface ClientToServerMessage {
   duelId?: string;
   sessionId?: string;
   displayName?: string;
+  idToken?: string;
   teamCode?: TeamCode;
   customAmountLakhs?: number;
   amountLakhs?: number;
@@ -441,6 +516,9 @@ export interface ClientToServerMessage {
   useRtm?: boolean;
   skipHike?: boolean;
   enabled?: boolean;
+  muted?: boolean;
+  locked?: boolean;
+  messageId?: string;
   customPlayer?: CustomPlayerInput;
   nominatedUnsoldIds?: string[];
   tradeId?: string;
@@ -450,6 +528,8 @@ export interface ClientToServerMessage {
   requestPlayerId?: string | null;
   cashFromSenderLakhs?: number;
   text?: string;
+  channel?: 'ROOM' | 'TRADE';
+  targetTeamCode?: TeamCode;
   emoji?: string;
   label?: string;
   soundId?: SoundboardId;
@@ -458,6 +538,22 @@ export interface ClientToServerMessage {
   vote?: SaleVoteChoice;
   playerId?: string;
   questionIndex?: number;
+}
+
+export interface TradeNotice {
+  id: string;
+  kind: 'INCOMING' | 'ACCEPTED' | 'REJECTED';
+  tradeId: string;
+  fromTeam: TeamCode;
+  toTeam: TeamCode;
+  targetTeamCode: TeamCode;
+  offerPlayerId: string;
+  offerPlayerName: string;
+  requestPlayerId: string | null;
+  requestPlayerName: string | null;
+  cashFromSenderLakhs: number;
+  note?: string;
+  createdAt: number;
 }
 
 export interface ServerToClientMessage {
@@ -471,6 +567,7 @@ export interface ServerToClientMessage {
     | 'room:soundboard'
     | 'room:bluff'
     | 'room:sale_vote'
+    | 'room:trade_notice'
     | 'room:error'
     | 'duel:state'
     | 'pong';
@@ -484,6 +581,7 @@ export interface ServerToClientMessage {
   soundboard?: SoundboardEvent;
   bluffEvent?: BluffEvent;
   saleVoteSummary?: SaleVoteSummary;
+  tradeNotice?: TradeNotice;
   bidEntry?: BidLogEntry;
   currentBidLakhs?: number;
   currentBidderTeam?: TeamCode | null;
@@ -544,7 +642,15 @@ export function formatCompactCurrency(lakhs: number): string {
   return `₹${lakhs}L`;
 }
 
-export function getBidIncrementLakhs(currentBidLakhs: number): number {
+export function getBidIncrementLakhs(
+  currentBidLakhs: number,
+  format?: AuctionFormat
+): number {
+  if (format === 'WPL') {
+    if (currentBidLakhs < 100) return 5;
+    if (currentBidLakhs < 200) return 10;
+    return 20;
+  }
   if (currentBidLakhs < 100) return 5;
   if (currentBidLakhs < 200) return 10;
   if (currentBidLakhs < 500) return 20;
@@ -554,10 +660,11 @@ export function getBidIncrementLakhs(currentBidLakhs: number): number {
 export function getNextBidLakhs(
   currentBidLakhs: number,
   hasExistingBid: boolean,
-  basePriceLakhs: number
+  basePriceLakhs: number,
+  format?: AuctionFormat
 ): number {
   if (!hasExistingBid) return basePriceLakhs;
-  return currentBidLakhs + getBidIncrementLakhs(currentBidLakhs);
+  return currentBidLakhs + getBidIncrementLakhs(currentBidLakhs, format);
 }
 
 export const SET_LABELS: Record<AuctionSetId, string> = {

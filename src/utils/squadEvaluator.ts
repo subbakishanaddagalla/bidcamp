@@ -55,6 +55,7 @@ export interface SquadEvaluation {
   unspentPenaltyLakhs: number;
   avgPriceLakhs: number;
   topBuy: BoughtPlayer | null;
+  bestValueBuy: BoughtPlayer | null;
 }
 
 export function evaluateTeamSquad(
@@ -181,13 +182,16 @@ export function evaluateTeamSquad(
   if (disqualified) {
     grade = 'DQ';
     gradeTierLabel = 'DISQUALIFIED ROSTER';
-  } else if (overallScore >= 88) {
+  } else if (overallScore >= 91) {
+    grade = 'S';
+    gradeTierLabel = 'SUPREME DYNASTY';
+  } else if (overallScore >= 86) {
     grade = 'A+';
     gradeTierLabel = 'CHAMPIONSHIP APEX';
-  } else if (overallScore >= 82) {
+  } else if (overallScore >= 81) {
     grade = 'A';
     gradeTierLabel = 'PLAYOFF JUGGERNAUT';
-  } else if (overallScore >= 76) {
+  } else if (overallScore >= 75) {
     grade = 'B+';
     gradeTierLabel = 'PLAYOFF CONTENDER';
   } else if (overallScore >= 68) {
@@ -214,6 +218,12 @@ export function evaluateTeamSquad(
   const unspentPenaltyLakhs = underMinSpend ? minRequiredSpendLakhs - spentLakhs : 0;
   const avgPriceLakhs = players.length > 0 ? Math.round(spentLakhs / players.length) : 0;
   const topBuy = [...players].sort((a, b) => b.priceLakhs - a.priceLakhs)[0] ?? null;
+  const boughtPool = players.filter((p) => !p.isRetained && p.priceLakhs > 0);
+  const bestValuePool = boughtPool.length > 0 ? boughtPool : players.filter((p) => p.priceLakhs > 0);
+  const bestValueBuy =
+    [...bestValuePool].sort(
+      (a, b) => b.rating / (b.priceLakhs + 120) - a.rating / (a.priceLakhs + 120)
+    )[0] ?? null;
 
   // 1. Dynamic Human Cricket Persona Headline
   let personaTitle = 'WORK IN PROGRESS';
@@ -436,6 +446,7 @@ export function evaluateTeamSquad(
     unspentPenaltyLakhs,
     avgPriceLakhs,
     topBuy,
+    bestValueBuy,
   };
 }
 

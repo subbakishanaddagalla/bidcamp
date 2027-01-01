@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ThemeProvider } from './theme/ThemeProvider.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { FirebaseAuthProvider } from './firebase/AuthContext.tsx';
 import './index.css';
 
 // Unregister any stale service workers during dev mode so module requests are never intercepted
@@ -20,9 +21,11 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
-    <ThemeProvider>
-      <App />
-    </ThemeProvider>
+    <FirebaseAuthProvider>
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
+    </FirebaseAuthProvider>
   </ErrorBoundary>
 );
 

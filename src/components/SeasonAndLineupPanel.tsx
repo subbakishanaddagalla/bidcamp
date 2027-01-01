@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Flame,
   MapPin,
+  Share2,
 } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import {
@@ -43,6 +44,8 @@ interface SeasonAndLineupPanelProps {
   rankings: { team: TeamSlotState; eval: ReturnType<typeof evaluateTeamSquad> }[];
   voiceOn: boolean;
   enforceMin18Rule: boolean;
+  onInspectPlayer?: (playerId: string) => void;
+  onOpenShareCard?: () => void;
 }
 
 export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
@@ -52,6 +55,8 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
   rankings,
   voiceOn,
   enforceMin18Rule,
+  onInspectPlayer,
+  onOpenShareCard,
 }) => {
   const [activeTab, setActiveTab] = useState<'simulator' | 'superover' | 'lineup'>('simulator');
   const [season, setSeason] = useState<SeasonResult | null>(null);
@@ -237,6 +242,16 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
 
         {userTeam && (
           <div className="flex flex-wrap items-center gap-2.5">
+            {onOpenShareCard && (
+              <button
+                type="button"
+                onClick={onOpenShareCard}
+                className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Share Draft Card
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopyText}
@@ -248,10 +263,10 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
             <button
               type="button"
               onClick={handleDownloadCard}
-              className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
+              className="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-input-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-canvas"
             >
               <Download className="h-3.5 w-3.5" />
-              Export Squad PNG
+              Export PNG
             </button>
           </div>
         )}
@@ -343,7 +358,11 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
               )}
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-400/25 bg-orange-500/12 p-4">
+                <button
+                  type="button"
+                  onClick={() => onInspectPlayer?.(season.orangeCap.playerId)}
+                  className="cursor-pointer flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-400/25 bg-orange-500/12 p-4 text-left transition-colors hover:border-orange-400/50"
+                >
                   <div className="flex min-w-0 items-center gap-3">
                     <PlayerAvatar
                       playerId={season.orangeCap.playerId}
@@ -361,9 +380,13 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                   <div className="tabular-nums shrink-0 font-mono text-xl font-bold text-orange-300 sm:text-2xl">
                     {season.orangeCap.runs} runs
                   </div>
-                </div>
+                </button>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-400/25 bg-violet-500/12 p-4">
+                <button
+                  type="button"
+                  onClick={() => onInspectPlayer?.(season.purpleCap.playerId)}
+                  className="cursor-pointer flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-400/25 bg-violet-500/12 p-4 text-left transition-colors hover:border-violet-400/50"
+                >
                   <div className="flex min-w-0 items-center gap-3">
                     <PlayerAvatar
                       playerId={season.purpleCap.playerId}
@@ -381,7 +404,7 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                   <div className="tabular-nums shrink-0 font-mono text-xl font-bold text-violet-300 sm:text-2xl">
                     {season.purpleCap.wickets} wkts
                   </div>
-                </div>
+                </button>
               </div>
 
               <div className="grid gap-6 lg:grid-cols-12">
@@ -693,18 +716,24 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                       <span className="tabular-nums w-5 font-mono text-xs text-muted">
                         {idx + 1}.
                       </span>
-                      <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-ink">
-                          {p.name}
-                          {p.overseas && (
-                            <span className="ml-1.5 text-[10px] font-semibold text-gold">OS</span>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer?.(p.playerId)}
+                        className="group flex min-w-0 items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent-text">
+                            {p.name}
+                            {p.overseas && (
+                              <span className="ml-1.5 text-[10px] font-semibold text-gold">OS</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {ROLE_LABELS[p.role]} · {formatLakhsToCrores(p.priceLakhs)}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-muted">
-                          {ROLE_LABELS[p.role]} · {formatLakhsToCrores(p.priceLakhs)}
-                        </div>
-                      </div>
+                      </button>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -799,15 +828,19 @@ export const SeasonAndLineupPanel: React.FC<SeasonAndLineupPanelProps> = ({
                       key={p.playerId}
                       className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-surface-alt px-3 py-2"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer?.(p.playerId)}
+                        className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                      >
                         <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-ink">
+                          <div className="truncate text-sm font-medium text-ink transition-colors group-hover:text-accent-text">
                             {p.name} {p.overseas && <span className="text-[10px] font-semibold text-gold">OS</span>}
                           </div>
                           <div className="text-[11px] text-muted">{p.role}</div>
                         </div>
-                      </div>
+                      </button>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"

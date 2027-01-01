@@ -7,6 +7,7 @@ import {
   Gavel,
   Grid3X3,
   HelpCircle,
+  Info,
   Play,
   RotateCcw,
   Users,
@@ -76,6 +77,7 @@ interface MobileHomeViewProps {
   roleFilter: 'ALL' | PlayerRole;
   onSelectRoleFilter: (role: 'ALL' | PlayerRole) => void;
   watchlistPlayers: Player[];
+  onInspectPlayer?: (player: Player) => void;
 }
 
 const MOBILE_ROLE_FILTERS: { id: 'ALL' | PlayerRole; label: string }[] = [
@@ -114,6 +116,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   roleFilter,
   onSelectRoleFilter,
   watchlistPlayers,
+  onInspectPlayer,
 }) => {
   const activeFormat = formats.find((f) => f.format === selectedFormat) ?? formats[0];
   const activeFranchise = FRANCHISE_MAP[highlightTeam];
@@ -397,24 +400,33 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
 
           <div key={mockPlayer.id} className="bc-swap-in mt-3.5">
             <div className="flex items-center gap-3">
-              <PlayerAvatar
-                playerId={mockPlayer.id}
-                name={mockPlayer.name}
-                role={mockPlayer.role}
-                size="md"
-                className="shrink-0 ring-1 ring-white/15"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="font-display truncate text-2xl font-bold leading-none text-white">
-                  {mockPlayer.name}
+              <button
+                type="button"
+                onClick={() => onInspectPlayer?.(mockPlayer)}
+                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+              >
+                <PlayerAvatar
+                  playerId={mockPlayer.id}
+                  name={mockPlayer.name}
+                  role={mockPlayer.role}
+                  size="md"
+                  className="shrink-0 ring-1 ring-white/15"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="font-display flex items-center gap-1.5 truncate text-2xl font-bold leading-none text-white group-hover:text-accent-text">
+                    <span className="truncate">{mockPlayer.name}</span>
+                    <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                    {ROLE_LABELS[mockPlayer.role]} · {mockPlayer.rating} OVR ·{' '}
+                    {mockPlayer.role === 'BOWL'
+                      ? `${mockPlayer.stats.wickets} wkts`
+                      : mockPlayer.role === 'AR'
+                        ? `${mockPlayer.stats.runs.toLocaleString()} runs · ${mockPlayer.stats.wickets} wkts`
+                        : `${mockPlayer.stats.runs.toLocaleString()} runs`}
+                  </div>
                 </div>
-                <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
-                  {ROLE_LABELS[mockPlayer.role]} · {mockPlayer.rating} OVR ·{' '}
-                  {mockPlayer.role === 'BOWL'
-                    ? `${mockPlayer.stats.wickets} wkts`
-                    : `${mockPlayer.stats.runs.toLocaleString()} runs`}
-                </div>
-              </div>
+              </button>
               <div className="shrink-0 text-right">
                 <div
                   key={mockPulseKey}
@@ -460,11 +472,11 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
 
       {/* === 6. MARQUEE STARS CAROUSEL === */}
       <section className="pt-7">
-        <div className="flex items-end justify-between px-4">
+        <div className="px-4">
           <h2 className="font-display text-3xl font-bold leading-none text-white">
             Marquee stars
           </h2>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="mt-2.5 flex items-center gap-4 text-xs">
             {MOBILE_ROLE_FILTERS.map((rf) => {
               const active = roleFilter === rf.id;
               return (
@@ -473,7 +485,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   type="button"
                   data-active={active}
                   onClick={() => onSelectRoleFilter(rf.id)}
-                  className={`bc-tab-underline cursor-pointer pb-1 font-semibold ${
+                  className={`bc-tab-underline cursor-pointer min-h-[32px] pb-1 font-semibold ${
                     active ? 'text-white' : 'text-muted'
                   }`}
                 >
@@ -488,32 +500,54 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
           {watchlistPlayers.map((p) => {
             const isSelected = mockPlayer.id === p.id;
             return (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => onSelectMockPlayer(p)}
-                className={`cursor-pointer snap-start flex w-[148px] shrink-0 flex-col rounded-2xl border p-3 text-left active:scale-[0.97] ${
+                className={`relative snap-start flex w-[148px] shrink-0 flex-col rounded-2xl border p-3 ${
                   isSelected
                     ? 'border-accent bg-accent-soft'
                     : 'border-white/10 bg-white/[0.03]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
-                  <span className="font-mono text-sm font-bold text-white/50 tabular-nums">
-                    {p.rating}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectMockPlayer(p)}
+                    className="cursor-pointer text-left active:scale-[0.97]"
+                  >
+                    <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
+                  </button>
+                  <div className="flex items-center gap-1">
+                    <span className="font-mono text-sm font-bold text-white/50 tabular-nums">
+                      {p.rating}
+                    </span>
+                    {onInspectPlayer && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer(p)}
+                        aria-label={`View stats for ${p.name}`}
+                        className="cursor-pointer rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-accent-text"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-2.5 font-display truncate text-xl font-bold leading-tight text-white">
-                  {p.name}
-                </div>
-                <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted tabular-nums">
-                  <span>{p.role}</span>
-                  <span className="font-mono font-semibold text-gold">
-                    {formatLakhsToCrores(p.basePriceLakhs)}
-                  </span>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => (onInspectPlayer ? onInspectPlayer(p) : onSelectMockPlayer(p))}
+                  className="mt-2.5 cursor-pointer text-left active:scale-[0.98]"
+                >
+                  <div className="font-display truncate text-xl font-bold leading-tight text-white">
+                    {p.name}
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted tabular-nums">
+                    <span>{p.role}</span>
+                    <span className="font-mono font-semibold text-gold">
+                      {formatLakhsToCrores(p.basePriceLakhs)}
+                    </span>
+                  </div>
+                </button>
+              </div>
             );
           })}
         </div>

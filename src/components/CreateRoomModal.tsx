@@ -42,12 +42,14 @@ export interface CreateRoomPayload {
   includeAiPlayers: boolean;
   enforceMin18Rule: boolean;
   customPlayers: CustomPlayerInput[];
+  isOfficial?: boolean;
 }
 
 interface CreateRoomModalProps {
   open: boolean;
   initialFormat?: AuctionFormat;
   initialDisplayName: string;
+  isSiteOwner?: boolean;
   onClose: () => void;
   onCreate: (payload: CreateRoomPayload) => Promise<void>;
 }
@@ -107,9 +109,9 @@ const FORMAT_DETAILS: {
     title: 'Mini Auction',
     count: '359',
     unit: 'players',
-    purse: '₹55 Cr',
+    purse: '₹42–72 Cr',
     duration: '~45 min',
-    tagline: 'Real IPL 359-player shortlist with ₹18 Cr overseas cap',
+    tagline: 'Real carryover squads, asymmetric purses & ₹18 Cr OS cap',
   },
   {
     id: 'LEGENDS',
@@ -123,11 +125,11 @@ const FORMAT_DETAILS: {
   {
     id: 'WPL',
     title: 'WPL Stars',
-    count: '64',
+    count: '85',
     unit: 'stars',
-    purse: '₹85 Cr',
-    duration: '~14 min',
-    tagline: 'Expanded marquee showcase pool',
+    purse: '₹15 Cr',
+    duration: '~15 min',
+    tagline: '5-team WPL draft · ₹10L–₹50L slabs · max 6 overseas',
   },
 ];
 
@@ -145,6 +147,14 @@ const BASE_PRICE_OPTIONS: { lakhs: number; label: string }[] = [
   { lakhs: 100, label: '1 Cr' },
   { lakhs: 150, label: '1.5 Cr' },
   { lakhs: 200, label: '2 Cr' },
+];
+
+const WPL_BASE_PRICE_OPTIONS: { lakhs: number; label: string }[] = [
+  { lakhs: 10, label: '10L' },
+  { lakhs: 20, label: '20L' },
+  { lakhs: 30, label: '30L' },
+  { lakhs: 40, label: '40L' },
+  { lakhs: 50, label: '50L' },
 ];
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -243,6 +253,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   open,
   initialFormat = 'EXPRESS',
   initialDisplayName,
+  isSiteOwner = false,
   onClose,
   onCreate,
 }) => {
@@ -250,16 +261,21 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [stepDir, setStepDir] = useState<'right' | 'left'>('right');
   const [roomName, setRoomName] = useState(ROOM_NAME_IDEAS[0]);
   const [format, setFormat] = useState<AuctionFormat>(initialFormat);
-  const [teamCount, setTeamCount] = useState(10);
+  const [teamCount, setTeamCount] = useState(initialFormat === 'WPL' ? 5 : 10);
   const [timerSeconds, setTimerSeconds] = useState(12);
   const [aiSpeed, setAiSpeed] = useState<'FAST' | 'NORMAL' | 'DRAMATIC'>('NORMAL');
   const [auctioneerMode, setAuctioneerMode] = useState<AuctioneerMode>('CLASSIC');
   const [isPublic, setIsPublic] = useState(false);
+  const [isOfficial, setIsOfficial] = useState(false);
   const [includeAiPlayers, setIncludeAiPlayers] = useState(true);
-  const [enforceMin18Rule, setEnforceMin18Rule] = useState(initialFormat === 'MEGA');
+  const [enforceMin18Rule, setEnforceMin18Rule] = useState(
+    initialFormat === 'MEGA' || initialFormat === 'MINI'
+  );
   const [autoStart, setAutoStart] = useState(false);
-  const [enableRetentions, setEnableRetentions] = useState(false);
-  const [enableRtm, setEnableRtm] = useState(true);
+  const [enableRetentions, setEnableRetentions] = useState(initialFormat === 'MINI');
+  const [enableRtm, setEnableRtm] = useState(
+    initialFormat === 'MEGA' || initialFormat === 'EXPRESS'
+  );
   const [displayName, setDisplayName] = useState(initialDisplayName || 'Skipper');
   const [teamCode, setTeamCode] = useState<TeamCode>('RCB');
   const [customPlayers, setCustomPlayers] = useState<CustomPlayerInput[]>([]);
@@ -267,7 +283,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [cpName, setCpName] = useState('');
   const [cpCountry, setCpCountry] = useState('India');
   const [cpRole, setCpRole] = useState<PlayerRole>('BAT');
-  const [cpBaseLakhs, setCpBaseLakhs] = useState(100);
+  const [cpBaseLakhs, setCpBaseLakhs] = useState(initialFormat === 'WPL' ? 30 : 100);
   const [cpRating, setCpRating] = useState(84);
   const [cpSpecialty, setCpSpecialty] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -278,12 +294,14 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       setStep('format');
       setStepDir('right');
       setFormat(initialFormat);
-      setEnforceMin18Rule(initialFormat === 'MEGA');
+      setTeamCount(initialFormat === 'WPL' ? 5 : 10);
+      setEnforceMin18Rule(initialFormat === 'MEGA' || initialFormat === 'MINI');
+      setEnableRetentions(initialFormat === 'MINI');
+      setEnableRtm(initialFormat === 'MEGA' || initialFormat === 'EXPRESS');
+      setCpBaseLakhs(initialFormat === 'WPL' ? 30 : 100);
       setDisplayName(initialDisplayName || 'Skipper');
+      setIsOfficial(false);
       setError(null);
-      if (initialFormat === 'LEGENDS' || initialFormat === 'WPL') {
-        setEnableRetentions(false);
-      }
     }
   }, [open, initialFormat, initialDisplayName]);
 
@@ -335,9 +353,32 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
   const handleFormatChange = (next: AuctionFormat) => {
     setFormat(next);
-    setEnforceMin18Rule(next === 'MEGA');
-    if (next === 'LEGENDS' || next === 'WPL') {
+    setEnforceMin18Rule(next === 'MEGA' || next === 'MINI');
+    if (next === 'WPL') {
+      setTeamCount(5);
       setEnableRetentions(false);
+      setEnableRtm(false);
+      setCpBaseLakhs(30);
+    } else if (next === 'MINI') {
+      setTeamCount((prev) => (prev === 5 ? 10 : prev));
+      setEnableRetentions(true);
+      setEnableRtm(false);
+      setCpBaseLakhs(100);
+    } else if (next === 'MEGA') {
+      setTeamCount((prev) => (prev === 5 ? 10 : prev));
+      setEnableRetentions(false);
+      setEnableRtm(true);
+      setCpBaseLakhs(100);
+    } else if (next === 'EXPRESS') {
+      setTeamCount((prev) => (prev === 5 ? 10 : prev));
+      setEnableRetentions(false);
+      setEnableRtm(true);
+      setCpBaseLakhs(100);
+    } else {
+      setTeamCount((prev) => (prev === 5 ? 10 : prev));
+      setEnableRetentions(false);
+      setEnableRtm(false);
+      setCpBaseLakhs(100);
     }
   };
 
@@ -381,6 +422,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         includeAiPlayers: isPublic ? true : includeAiPlayers,
         enforceMin18Rule,
         customPlayers,
+        ...(isSiteOwner && isOfficial ? { isOfficial: true } : {}),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create room.');
@@ -648,7 +690,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     </div>
                   </div>
                   <div className="inline-flex items-center gap-0.5 rounded-lg bg-subtle p-0.5 border border-line">
-                    {[4, 6, 8, 10].map((count) => {
+                    {[4, 5, 6, 8, 10].map((count) => {
                       const active = teamCount === count;
                       return (
                         <button
@@ -926,16 +968,28 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     onToggle={() => setEnableRtm((v) => !v)}
                   />
                   <SwitchRow
-                    title="Pre-auction retentions"
+                    title={format === 'MINI' ? 'Carryover franchise squads' : 'Pre-auction retentions'}
                     description={
-                      isIplFormat
-                        ? 'Open the Retention & RTM Room (up to 6 total: max 5 capped, max 2 uncapped).'
-                        : 'Available in IPL formats only.'
+                      !isIplFormat
+                        ? 'Available in IPL formats only.'
+                        : format === 'MINI'
+                          ? 'Teams start with 11–13 retained players deducted from ₹120 Cr (realistic ₹42–72 Cr left).'
+                          : 'Open the Retention & RTM Room (up to 6 total: max 5 capped, max 2 Indian uncapped).'
                     }
                     checked={isIplFormat && enableRetentions}
                     disabled={!isIplFormat}
                     accentHex={accentFill}
-                    stateLabel={isIplFormat ? (enableRetentions ? 'Retention Room' : 'Off') : 'IPL only'}
+                    stateLabel={
+                      !isIplFormat
+                        ? 'IPL only'
+                        : format === 'MINI'
+                          ? enableRetentions
+                            ? 'Carryover Cores'
+                            : 'Blank ₹55 Cr'
+                          : enableRetentions
+                            ? 'Retention Room'
+                            : 'Off'
+                    }
                     onToggle={() => setEnableRetentions((v) => !v)}
                   />
                   <SwitchRow
@@ -946,10 +1000,20 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     stateLabel={isPublic ? 'Public' : 'Invite code'}
                     onToggle={() => setIsPublic((v) => !v)}
                   />
+                  {isSiteOwner && (
+                    <SwitchRow
+                      title="Verified Official Tournament"
+                      description="Marks this table with the Official badge and keeps your Creator Host powers active across devices."
+                      checked={isOfficial}
+                      accentHex={accentFill}
+                      stateLabel={isOfficial ? 'Official' : 'Standard'}
+                      onToggle={() => setIsOfficial((v) => !v)}
+                    />
+                  )}
                   <SwitchRow
                     title="Start immediately"
                     description={
-                      isIplFormat && enableRetentions
+                      (format === 'MEGA' || format === 'EXPRESS') && enableRetentions
                         ? 'Skip the lobby and jump straight into the Retention & RTM Room.'
                         : 'Skip the lobby waiting room and drop lot 1 as soon as you enter.'
                     }
@@ -1063,7 +1127,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       </div>
 
                       <div className="grid grid-cols-5 gap-1.5">
-                        {BASE_PRICE_OPTIONS.map((bp) => {
+                        {(format === 'WPL' ? WPL_BASE_PRICE_OPTIONS : BASE_PRICE_OPTIONS).map((bp) => {
                           const active = cpBaseLakhs === bp.lakhs;
                           return (
                             <button

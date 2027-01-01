@@ -1383,7 +1383,7 @@ const RAW_IPL_PLAYERS: Player[] = [
     age: 26,
     capped: false,
     specialty: 'Fearless Striker',
-    stats: { matches: 23, runs: 392, strikeRate: 179.0, wickets: 0, economy: 0 },
+    stats: { matches: 23, runs: 392, strikeRate: 179.0, wickets: 5, economy: 8.6 },
     franchises: ['MI'],
   },
   {
@@ -1634,8 +1634,24 @@ const RAW_IPL_PLAYERS: Player[] = [
 ];
 
 const OFFICIAL_BASE_SLABS = [30, 40, 50, 75, 100, 125, 150, 200];
+const OFFICIAL_WPL_BASE_SLABS = [10, 20, 30, 40, 50];
 
-function snapBasePriceToOfficialSlab(rawLakhs: number): number {
+function snapBasePriceToOfficialSlab(rawLakhs: number, pool?: Player['pool']): number {
+  if (pool === 'WPL') {
+    if (rawLakhs >= 120) return 50;
+    if (rawLakhs >= 90) return 40;
+    if (rawLakhs >= 65) return 30;
+    let bestWpl = OFFICIAL_WPL_BASE_SLABS[0];
+    let bestDiff = Math.abs(rawLakhs - bestWpl);
+    for (const slab of OFFICIAL_WPL_BASE_SLABS) {
+      const diff = Math.abs(rawLakhs - slab);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestWpl = slab;
+      }
+    }
+    return bestWpl;
+  }
   let best = OFFICIAL_BASE_SLABS[0];
   let bestDiff = Math.abs(rawLakhs - best);
   for (const slab of OFFICIAL_BASE_SLABS) {
@@ -1670,7 +1686,7 @@ function normalizePlayerForIplRules(player: Player): Player {
   return {
     ...player,
     setId: resolveSplitUncappedSet(player),
-    basePriceLakhs: snapBasePriceToOfficialSlab(player.basePriceLakhs),
+    basePriceLakhs: snapBasePriceToOfficialSlab(player.basePriceLakhs, player.pool),
   };
 }
 
@@ -1689,18 +1705,26 @@ export const PLAYER_MAP: Record<string, Player> = PLAYERS.reduce(
   {} as Record<string, Player>
 );
 
-const SET_ORDER: Exclude<AuctionSetId, 'ACCELERATED'>[] = [
-  'MARQUEE',
+const CAPPED_ROLE_ORDER: Exclude<AuctionSetId, 'ACCELERATED'>[] = [
   'BATTERS',
-  'WICKETKEEPERS',
   'ALL_ROUNDERS',
+  'WICKETKEEPERS',
   'FAST_BOWLERS',
   'SPINNERS',
+];
+
+const UNCAPPED_ROLE_ORDER: Exclude<AuctionSetId, 'ACCELERATED'>[] = [
   'UNCAPPED_BAT',
-  'UNCAPPED_WK',
   'UNCAPPED_AR',
+  'UNCAPPED_WK',
   'UNCAPPED_FAST',
   'UNCAPPED_SPIN',
+];
+
+const SET_ORDER: Exclude<AuctionSetId, 'ACCELERATED'>[] = [
+  'MARQUEE',
+  ...CAPPED_ROLE_ORDER,
+  ...UNCAPPED_ROLE_ORDER,
 ];
 
 function shuffle<T>(items: T[]): T[] {
@@ -1710,6 +1734,84 @@ function shuffle<T>(items: T[]): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function sortTierDescending(players: Player[]): Player[] {
+  // Sort by rating & base price descending with light ±1.5 jitter so equal-tier players vary across auctions
+  return [...players]
+    .map((p) => ({
+      p,
+      score: p.rating * 10 + p.basePriceLakhs * 0.05 + (Math.random() * 3 - 1.5),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.p);
+}
+
+function splitIntoShuffledTiers(players: Player[], tierSize: number): Player[][] {
+  if (players.length === 0) return [];
+  const sorted = sortTierDescending(players);
+  const safeSize = Math.max(1, tierSize);
+  const tiers: Player[][] = [];
+  for (let i = 0; i < sorted.length; i += safeSize) {
+    tiers.push(shuffle(sorted.slice(i, i + safeSize)));
+  }
+  return tiers;
+}
+
+function buildRealIplTieredQueue(
+  pool: Player[],
+  options: { marqueeTierSize: number; cappedTierSize: number; uncappedTierSize: number }
+): string[] {
+  const queue: string[] = [];
+
+  // 1. Marquee sets (M1, M2...) — top stars first, shuffled within each Marquee tier
+  const marqueePlayers = pool.filter((p) => p.setId === 'MARQUEE');
+  for (const tier of splitIntoShuffledTiers(marqueePlayers, options.marqueeTierSize)) {
+    queue.push(...tier.map((p) => p.id));
+  }
+
+  // 2. Capped role sets rotating round-by-round:
+  //    Set 1: Batters -> All-Rounders -> Wicketkeepers -> Fast Bowlers -> Spinners
+  //    Set 2: Batters -> All-Rounders -> Wicketkeepers -> Fast Bowlers -> Spinners ...
+  const cappedTiersByRole = CAPPED_ROLE_ORDER.map((setId) =>
+    splitIntoShuffledTiers(
+      pool.filter((p) => p.setId === setId),
+      options.cappedTierSize
+    )
+  );
+  const maxCappedRounds = Math.max(0, ...cappedTiersByRole.map((t) => t.length));
+  for (let round = 0; round < maxCappedRounds; round++) {
+    for (const roleTiers of cappedTiersByRole) {
+      if (roleTiers[round]) {
+        queue.push(...roleTiers[round].map((p) => p.id));
+      }
+    }
+  }
+
+  // 3. Uncapped role sets rotating round-by-round (and any legacy UNCAPPED fallback)
+  const uncappedTiersByRole = UNCAPPED_ROLE_ORDER.map((setId) =>
+    splitIntoShuffledTiers(
+      pool.filter((p) => p.setId === setId),
+      options.uncappedTierSize
+    )
+  );
+  const maxUncappedRounds = Math.max(0, ...uncappedTiersByRole.map((t) => t.length));
+  for (let round = 0; round < maxUncappedRounds; round++) {
+    for (const roleTiers of uncappedTiersByRole) {
+      if (roleTiers[round]) {
+        queue.push(...roleTiers[round].map((p) => p.id));
+      }
+    }
+  }
+
+  const fallbackUncapped = pool.filter((p) => p.setId === 'UNCAPPED');
+  if (fallbackUncapped.length > 0) {
+    for (const tier of splitIntoShuffledTiers(fallbackUncapped, options.uncappedTierSize)) {
+      queue.push(...tier.map((p) => p.id));
+    }
+  }
+
+  return queue;
 }
 
 export const FRANCHISE_RETENTIONS: Record<string, { playerId: string; priceLakhs: number }[]> = {
@@ -1755,24 +1857,38 @@ export const FRANCHISE_RETENTIONS: Record<string, { playerId: string; priceLakhs
   ],
 };
 
+function selectWeightedQuotaPool(
+  basePool: Player[],
+  quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number>
+): Player[] {
+  const selected: Player[] = [];
+  for (const setId of SET_ORDER) {
+    const candidates = basePool
+      .filter((p) => p.setId === setId)
+      .map((p) => ({ p, weight: p.rating + Math.random() * 10 }))
+      .sort((a, b) => b.weight - a.weight)
+      .slice(0, quotas[setId])
+      .map((entry) => entry.p);
+    selected.push(...candidates);
+  }
+  return selected;
+}
+
 export function buildAuctionQueue(
   format: AuctionFormat,
   excludeIds?: Set<string>
 ): string[] {
-  const queue: string[] = [];
   const skip = excludeIds ?? new Set<string>();
   const normalizedIpl = PLAYERS.filter((p) => !p.pool || p.pool === 'IPL');
   const normalizedExtra = PLAYERS.filter((p) => p.pool === 'WPL' || p.pool === 'LEGENDS');
 
   if (format === 'WPL') {
     const wplPool = normalizedExtra.filter((p) => p.pool === 'WPL' && !skip.has(p.id));
-    const bonusPool = shuffle(normalizedIpl.filter((p) => !skip.has(p.id))).slice(0, 24);
-    for (const setId of SET_ORDER) {
-      const group = wplPool.filter((p) => p.setId === setId);
-      queue.push(...shuffle(group).map((p) => p.id));
-    }
-    queue.push(...bonusPool.map((p) => p.id));
-    return queue;
+    return buildRealIplTieredQueue(wplPool, {
+      marqueeTierSize: 5,
+      cappedTierSize: 5,
+      uncappedTierSize: 6,
+    });
   }
 
   if (format === 'LEGENDS') {
@@ -1780,65 +1896,64 @@ export function buildAuctionQueue(
     const modernIcons = shuffle(
       normalizedIpl.filter((p) => p.rating >= 88 && !skip.has(p.id))
     ).slice(0, 40);
-    const combined = [...legends, ...modernIcons];
-    for (const setId of SET_ORDER) {
-      const group = combined.filter((p) => p.setId === setId);
-      queue.push(...shuffle(group).map((p) => p.id));
-    }
-    return queue;
+    return buildRealIplTieredQueue([...legends, ...modernIcons], {
+      marqueeTierSize: 6,
+      cappedTierSize: 5,
+      uncappedTierSize: 6,
+    });
   }
 
   const basePool = normalizedIpl.filter((p) => !skip.has(p.id));
 
   if (format === 'MEGA') {
-    for (const setId of SET_ORDER) {
-      const group = basePool.filter((p) => p.setId === setId);
-      queue.push(...shuffle(group).map((p) => p.id));
-    }
-    return queue;
+    return buildRealIplTieredQueue(basePool, {
+      marqueeTierSize: 7,
+      cappedTierSize: 7,
+      uncappedTierSize: 8,
+    });
   }
 
   if (format === 'MINI') {
-    const quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number> = {
+    const miniPool = selectWeightedQuotaPool(basePool, {
       MARQUEE: 12,
       BATTERS: 46,
-      WICKETKEEPERS: 28,
       ALL_ROUNDERS: 46,
+      WICKETKEEPERS: 28,
       FAST_BOWLERS: 50,
       SPINNERS: 27,
       UNCAPPED: 34,
       UNCAPPED_BAT: 34,
-      UNCAPPED_WK: 18,
       UNCAPPED_AR: 38,
+      UNCAPPED_WK: 18,
       UNCAPPED_FAST: 40,
       UNCAPPED_SPIN: 20,
-    };
-    for (const setId of SET_ORDER) {
-      const group = shuffle(basePool.filter((p) => p.setId === setId));
-      queue.push(...group.slice(0, quotas[setId]).map((p) => p.id));
-    }
-    return queue;
+    });
+    return buildRealIplTieredQueue(miniPool, {
+      marqueeTierSize: 6,
+      cappedTierSize: 6,
+      uncappedTierSize: 7,
+    });
   }
 
   // EXPRESS format
-  const quotas: Record<Exclude<AuctionSetId, 'ACCELERATED'>, number> = {
+  const expressPool = selectWeightedQuotaPool(basePool, {
     MARQUEE: 12,
     BATTERS: 14,
-    WICKETKEEPERS: 10,
     ALL_ROUNDERS: 14,
+    WICKETKEEPERS: 10,
     FAST_BOWLERS: 14,
     SPINNERS: 8,
     UNCAPPED: 8,
     UNCAPPED_BAT: 3,
-    UNCAPPED_WK: 2,
     UNCAPPED_AR: 2,
+    UNCAPPED_WK: 2,
     UNCAPPED_FAST: 3,
     UNCAPPED_SPIN: 2,
-  };
-  for (const setId of SET_ORDER) {
-    const group = shuffle(basePool.filter((p) => p.setId === setId));
-    queue.push(...group.slice(0, quotas[setId]).map((p) => p.id));
-  }
-  return queue;
+  });
+  return buildRealIplTieredQueue(expressPool, {
+    marqueeTierSize: 6,
+    cappedTierSize: 4,
+    uncappedTierSize: 3,
+  });
 }
 

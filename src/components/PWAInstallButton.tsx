@@ -43,7 +43,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
           onClick={() => setGuideOpen(false)}
         >
           <div
-            className="animate-sheet-up w-full max-w-sm rounded-t-2xl border border-line bg-surface p-5 text-ink shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 pb-safe"
+            className="animate-sheet-up w-full max-w-sm rounded-t-2xl border border-line bg-surface p-5 pb-sheet text-ink shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />

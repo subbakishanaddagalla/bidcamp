@@ -37,6 +37,16 @@ import {
   Sparkles,
   TrendingUp,
   Target,
+  Zap,
+  Eye,
+  History,
+  ShieldCheck,
+  Megaphone,
+  MessageSquareOff,
+  RotateCcw,
+  Trash2,
+  Unlock,
+  UserX,
 } from 'lucide-react';
 import { FRANCHISE_MAP } from '../data/teams.ts';
 import { PLAYER_MAP } from '../data/players.ts';
@@ -57,6 +67,7 @@ import {
   type BluffCalloutId,
   type BluffEvent,
   type CustomPlayerInput,
+  type Player,
   type PlayerRole,
   type RoomState,
   type SaleVoteChoice,
@@ -69,6 +80,7 @@ import {
 import { getFranchisePersonality } from '../shared/franchiseAI.ts';
 import { evaluateLiveBidValue } from '../shared/tradeValuation.ts';
 import { evaluateTeamSquad, type SquadEvaluation } from '../utils/squadEvaluator.ts';
+import { computeLiveSquadStatus } from '../utils/liveSquadAlerts.ts';
 import { downloadSquadCardPng } from '../utils/squadCardExport.ts';
 import {
   getLastSaleBidCount,
@@ -91,9 +103,11 @@ import {
 } from '../utils/sound.ts';
 import {
   cancelVoiceover,
+  getPreferredVoiceProfileId,
   getPreferredVoiceURI,
   isSpeechSupported,
   isVoiceEnabled,
+  setPreferredVoiceProfileId,
   setPreferredVoiceURI,
   setVoiceEnabled,
   speakAuctionComplete,
@@ -110,12 +124,15 @@ import {
   speakUnsold,
   speakVoicePreview,
   subscribeVoices,
+  type AuctioneerVoiceProfileId,
 } from '../utils/auctioneerVoice.ts';
 import { TeamCrest } from './TeamCrest.tsx';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { HammerDownOverlay } from './HammerDownOverlay.tsx';
 import { GlassShatterOverlay } from './GlassShatterOverlay.tsx';
 import { MobileAuctionLayout } from './MobileAuctionLayout.tsx';
+import { VoiceMenuPanel } from './VoiceMenuPanel.tsx';
+import { PlayerStatsModal } from './PlayerStatsModal.tsx';
 import { loadWatchlist, saveWatchlist, type WatchlistMap } from '../utils/watchlist.ts';
 
 import type { GavelImpactEvent } from './Gavel3DEffect.tsx';
@@ -184,6 +201,22 @@ const HeadToHeadPanel = lazyWithRetry(
     label: 'Head-to-Head',
   }
 );
+const ShareReportCardModal = lazyWithRetry(
+  () => import('./ShareReportCardModal.tsx').then((m) => ({ default: m.ShareReportCardModal })),
+  {
+    devPath: '/src/components/ShareReportCardModal.tsx',
+    exportName: 'ShareReportCardModal',
+    label: 'Draft Report Card',
+  }
+);
+const AuctionReplayPanel = lazyWithRetry(
+  () => import('./AuctionReplayPanel.tsx').then((m) => ({ default: m.AuctionReplayPanel })),
+  {
+    devPath: '/src/components/AuctionReplayPanel.tsx',
+    exportName: 'AuctionReplayPanel',
+    label: 'Auction Replay',
+  }
+);
 
 const QUICK_REACTIONS = [
   { emoji: '🔥', label: 'Fire' },
@@ -214,6 +247,7 @@ interface AuctionRoomViewProps {
   onResume: () => void;
   onSkip: () => void;
   onSubmitNominations?: (nominatedUnsoldIds: string[]) => void;
+  onOpenAccelerated?: () => void;
   onStartAccelerated: (nominatedUnsoldIds?: string[]) => void;
   onStartSealedBid?: () => void;
   onSubmitSealedBid?: (amountLakhs: number) => void;
@@ -227,7 +261,8 @@ interface AuctionRoomViewProps {
     cashFromSenderLakhs: number;
   }) => void;
   onRespondTrade: (tradeId: string, accept: boolean) => void;
-  onSendChat: (text: string) => void;
+  openTradeDeskSignal?: { nonce: number; partnerCode?: TeamCode } | null;
+  onSendChat: (text: string, opts?: { channel?: 'ROOM' | 'TRADE'; targetTeamCode?: TeamCode }) => void;
   onSendReaction: (emoji: string, label: string) => void;
   activeSoundboard?: SoundboardEvent | null;
   onSendSoundboard?: (soundId: SoundboardId) => void;
@@ -236,10 +271,19 @@ interface AuctionRoomViewProps {
   saleVotes?: Record<string, SaleVoteSummary>;
   onVoteSale?: (saleKey: string, vote: SaleVoteChoice) => void;
   onToggleRetentionPick?: (teamCode: TeamCode, playerId: string) => void;
+  onConfirmRetention?: (teamCode: TeamCode, confirmed: boolean) => void;
   onLockRetentions?: () => void;
   onUndoLastLot?: () => void;
+  onToggleChatMute?: (muted: boolean) => void;
+  onToggleRoomLock?: (locked: boolean) => void;
+  onKickTeam?: (teamCode: TeamCode) => void;
+  onHostAnnounce?: (text: string | null) => void;
+  onDeleteChatMessage?: (messageId: string, channel?: 'ROOM' | 'TRADE') => void;
+  onReauctionPlayer?: (playerId: string) => void;
   onLeaveRoom: () => void;
   onPlayAgain: () => void;
+  isSignedIn?: boolean;
+  onOpenLeaderboard?: (tab?: 'leaderboard' | 'profile') => void;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -284,6 +328,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   onResume,
   onSkip,
   onSubmitNominations,
+  onOpenAccelerated,
   onStartAccelerated,
   onStartSealedBid,
   onSubmitSealedBid,
@@ -292,6 +337,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   onEndAuction,
   onProposeTrade,
   onRespondTrade,
+  openTradeDeskSignal = null,
   onSendChat,
   onSendReaction,
   activeSoundboard = null,
@@ -301,10 +347,19 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   saleVotes = {},
   onVoteSale,
   onToggleRetentionPick,
+  onConfirmRetention,
   onLockRetentions,
   onUndoLastLot,
+  onToggleChatMute,
+  onToggleRoomLock,
+  onKickTeam,
+  onHostAnnounce,
+  onDeleteChatMessage,
+  onReauctionPlayer,
   onLeaveRoom,
   onPlayAgain,
+  isSignedIn = false,
+  onOpenLeaderboard,
 }) => {
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(isAudioMuted());
@@ -313,13 +368,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState(getPreferredVoiceURI());
+  const [selectedVoiceProfileId, setSelectedVoiceProfileId] = useState<AuctioneerVoiceProfileId>(
+    getPreferredVoiceProfileId()
+  );
   const [sideTab, setSideTab] = useState<'feed' | 'chat' | 'mysquad'>('feed');
   const [chatText, setChatText] = useState('');
   const [inspectTeamCode, setInspectTeamCode] = useState<TeamCode | null>(null);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [selectedLeaderboardTeam, setSelectedLeaderboardTeam] = useState<TeamCode | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
+  const [tradeInitialPartner, setTradeInitialPartner] = useState<TeamCode | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
   const [watchlist, setWatchlist] = useState<WatchlistMap>(() => loadWatchlist(room.roomId));
   const [sbCooldownUntil, setSbCooldownUntil] = useState(0);
   const [bluffCooldownUntil, setBluffCooldownUntil] = useState(0);
@@ -335,10 +397,21 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   const [lobbyMobileTab, setLobbyMobileTab] = useState<'seats' | 'rules' | 'chat'>('seats');
   const [lobbyViewMode, setLobbyViewMode] = useState<'desks' | 'oval'>('desks');
   const [lobbyFilter, setLobbyFilter] = useState<'all' | 'open' | 'claimed'>('all');
+  const [announceOpen, setAnnounceOpen] = useState(false);
+  const [announceDraft, setAnnounceDraft] = useState('');
+  const [dismissedAnnounceId, setDismissedAnnounceId] = useState<string | null>(null);
+  const [confirmReauctionId, setConfirmReauctionId] = useState<string | null>(null);
+  const [confirmKickTeam, setConfirmKickTeam] = useState<TeamCode | null>(null);
 
   useEffect(() => {
     setWatchlist(loadWatchlist(room.roomId));
   }, [room.roomId]);
+
+  useEffect(() => {
+    if (!openTradeDeskSignal) return;
+    setTradeInitialPartner(openTradeDeskSignal.partnerCode ?? null);
+    setTradeOpen(true);
+  }, [openTradeDeskSignal]);
 
   const [gavelImpact, setGavelImpact] = useState<{
     key: number;
@@ -454,8 +527,6 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   const announcedPlayerIdRef = useRef<string | null>(null);
   const announcedWarRef = useRef<string | null>(null);
   const lastReactionIdRef = useRef<string | null>(null);
-  const voiceMenuRef = useRef<HTMLDivElement | null>(null);
-  const mobileVoiceMenuRef = useRef<HTMLDivElement | null>(null);
 
   const myTeam = useMemo(
     () => room.teams.find((t) => t.sessionId === sessionId) ?? null,
@@ -464,7 +535,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
   const isHost = room.hostSessionId === sessionId;
 
-  // Load available female browser voices and clean up speech & ambience on unmount
+  // Load available browser voices and clean up speech & ambience on unmount
   useEffect(() => {
     const unsubscribe = subscribeVoices((list) => setVoices(list));
     return () => {
@@ -473,21 +544,6 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       setStadiumAmbience(false);
     };
   }, []);
-
-  // Close voice picker popover when clicking outside
-  useEffect(() => {
-    if (!voiceMenuOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const inDesktop = voiceMenuRef.current?.contains(target);
-      const inMobile = mobileVoiceMenuRef.current?.contains(target);
-      if (!inDesktop && !inMobile) {
-        setVoiceMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [voiceMenuOpen]);
 
   // Announce each new player entering the auction ring & preload next player photo
   useEffect(() => {
@@ -657,6 +713,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     speakVoicePreview();
   };
 
+  const handleSelectVoiceProfile = (profileId: AuctioneerVoiceProfileId) => {
+    setSelectedVoiceProfileId(profileId);
+    setPreferredVoiceProfileId(profileId);
+    if (!voiceOn) {
+      setVoiceOn(true);
+      setVoiceEnabled(true);
+    }
+    speakVoicePreview();
+  };
+
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(room.roomId);
@@ -670,11 +736,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
   const currentPlayer = room.currentPlayer;
   const hasBid = room.currentBidderTeam !== null;
   const nextBidLakhs = currentPlayer
-    ? getNextBidLakhs(room.currentBidLakhs, hasBid, currentPlayer.basePriceLakhs)
+    ? getNextBidLakhs(
+        room.currentBidLakhs,
+        hasBid,
+        currentPlayer.basePriceLakhs,
+        room.settings.format
+      )
     : 0;
   const nextIncrement = currentPlayer
     ? hasBid
-      ? getBidIncrementLakhs(room.currentBidLakhs)
+      ? getBidIncrementLakhs(room.currentBidLakhs, room.settings.format)
       : 0
     : 0;
 
@@ -695,7 +766,8 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       return { canBid: false, reason: `Overseas cap reached (${myTeam.maxOverseas})` };
     }
     const slotsLeftAfterThis = Math.max(0, myTeam.minSquad - myTeam.players.length - 1);
-    const minReserve = slotsLeftAfterThis * 30;
+    const slotReserveLakhs = room.settings.format === 'WPL' ? 10 : 30;
+    const minReserve = slotsLeftAfterThis * slotReserveLakhs;
     if (nextBidLakhs > myTeam.purseLakhs) {
       return { canBid: false, reason: 'Not enough purse left' };
     }
@@ -706,7 +778,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       };
     }
     return { canBid: true, reason: '' };
-  }, [myTeam, currentPlayer, room.phase, room.currentBidderTeam, nextBidLakhs]);
+  }, [myTeam, currentPlayer, room.phase, room.currentBidderTeam, room.settings.format, nextBidLakhs]);
 
   // Keyboard shortcut: Space or B to bid during LIVE play (ignored in inputs/buttons/modals)
   useEffect(() => {
@@ -728,7 +800,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         queueOpen ||
         tradeOpen ||
         analyticsOpen ||
-        Boolean(inspectTeamCode)
+        replayOpen ||
+        shareCardOpen ||
+        Boolean(inspectTeamCode) ||
+        Boolean(inspectedPlayerId)
       ) {
         return;
       }
@@ -746,7 +821,10 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     queueOpen,
     tradeOpen,
     analyticsOpen,
+    replayOpen,
+    shareCardOpen,
     inspectTeamCode,
+    inspectedPlayerId,
   ]);
 
   const handleChatSubmit = (e: React.FormEvent) => {
@@ -755,6 +833,25 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     onSendChat(chatText.trim());
     setChatText('');
   };
+
+  const allPlayerLookup = useMemo(() => {
+    const map = new Map<string, Player>(Object.entries(PLAYER_MAP));
+    for (const cp of room.customPlayers) {
+      map.set(cp.id, cp);
+    }
+    return map;
+  }, [room.customPlayers]);
+
+  const liveSquadStatus = useMemo(() => {
+    if (!myTeam) return null;
+    return computeLiveSquadStatus(
+      myTeam,
+      currentPlayer,
+      allPlayerLookup,
+      room.settings.format,
+      room.settings.enforceMin18Rule
+    );
+  }, [myTeam, currentPlayer, allPlayerLookup, room.settings.format, room.settings.enforceMin18Rule]);
 
   const inspectedTeam: TeamSlotState | null = inspectTeamCode
     ? room.teams.find((t) => t.teamCode === inspectTeamCode) ?? null
@@ -805,21 +902,191 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     setCpName('');
   };
 
+  const inspectedPlayer = useMemo<Player | null>(() => {
+    if (!inspectedPlayerId) return null;
+    const known =
+      PLAYER_MAP[inspectedPlayerId] ||
+      room.customPlayers.find((p) => p.id === inspectedPlayerId) ||
+      (room.currentPlayer?.id === inspectedPlayerId ? room.currentPlayer : null) ||
+      (room.lastSale?.player.id === inspectedPlayerId ? room.lastSale.player : null);
+    if (known) return known;
+    for (const team of room.teams) {
+      const bp = team.players.find((p) => p.playerId === inspectedPlayerId);
+      if (bp) {
+        return {
+          id: bp.playerId,
+          name: bp.name,
+          country: bp.country,
+          overseas: bp.overseas,
+          role: bp.role,
+          setId:
+            bp.role === 'AR'
+              ? 'ALL_ROUNDERS'
+              : bp.role === 'WK'
+                ? 'WICKETKEEPERS'
+                : bp.role === 'BOWL'
+                  ? 'FAST_BOWLERS'
+                  : 'BATTERS',
+          basePriceLakhs: bp.priceLakhs,
+          age: 26,
+          battingStyle: 'Right-hand bat',
+          bowlingStyle: bp.role === 'BOWL' || bp.role === 'AR' ? 'Right-arm medium' : 'None',
+          specialty: ROLE_LABELS[bp.role],
+          rating: bp.rating,
+          capped: true,
+          franchises: [team.teamCode],
+          stats: { matches: 0, runs: 0, strikeRate: 0, wickets: 0, economy: 0 },
+        };
+      }
+    }
+    return null;
+  }, [inspectedPlayerId, room.customPlayers, room.currentPlayer, room.lastSale, room.teams]);
+
+  const inspectedPlayerSoldRecord = useMemo(() => {
+    if (!inspectedPlayer) return null;
+    for (const team of room.teams) {
+      const bp = team.players.find((p) => p.playerId === inspectedPlayer.id);
+      if (bp) return bp;
+    }
+    return room.soldHistory.find((s) => s.playerId === inspectedPlayer.id) ?? null;
+  }, [inspectedPlayer, room.teams, room.soldHistory]);
+
+  const playerStatsModalNode = inspectedPlayer ? (
+    <PlayerStatsModal
+      player={inspectedPlayer}
+      onClose={() => setInspectedPlayerId(null)}
+      soldRecord={inspectedPlayerSoldRecord}
+      roomTeams={room.teams}
+      roomSoldHistory={room.soldHistory}
+      isStarred={Boolean(watchlist[inspectedPlayer.id])}
+      onToggleWatchlist={handleToggleWatchlist}
+      maxBidLakhs={watchlist[inspectedPlayer.id]?.maxBidLakhs}
+      onSetMaxBidLakhs={handleSetWatchlistMaxBid}
+    />
+  ) : null;
+
   // ==================== RETENTION & RTM STRATEGY ROOM ====================
   if (room.phase === 'RETENTION_ROOM') {
     return (
-      <Suspense fallback={null}>
-        <RetentionRoomView
-          room={room}
-          userTeam={myTeam}
-          isHost={isHost}
-          onToggleRetentionPick={onToggleRetentionPick ?? (() => {})}
-          onLockRetentions={onLockRetentions ?? onStartAuction}
-          onLeaveRoom={onLeaveRoom}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={null}>
+          <RetentionRoomView
+            room={room}
+            userTeam={myTeam}
+            isHost={isHost}
+            onToggleRetentionPick={onToggleRetentionPick ?? (() => {})}
+            onConfirmRetention={onConfirmRetention}
+            onLockRetentions={onLockRetentions ?? onStartAuction}
+            onLeaveRoom={onLeaveRoom}
+            onInspectPlayer={(id) => setInspectedPlayerId(id)}
+          />
+        </Suspense>
+        {playerStatsModalNode}
+      </>
     );
   }
+
+  const activeHostAnnouncement =
+    room.hostAnnouncement && room.hostAnnouncement.text.trim().length > 0
+      ? room.hostAnnouncement
+      : null;
+
+  const showHostAnnouncementBanner = Boolean(
+    activeHostAnnouncement && (isHost || dismissedAnnounceId !== activeHostAnnouncement.id)
+  );
+
+  const handleSubmitHostAnnouncement = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onHostAnnounce) return;
+    const trimmed = announceDraft.trim();
+    onHostAnnounce(trimmed ? trimmed : null);
+    setAnnounceOpen(false);
+    setDismissedAnnounceId(null);
+  };
+
+  const hostAnnouncementBannerNode = (
+    <>
+      {showHostAnnouncementBanner && activeHostAnnouncement && !announceOpen && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-gold/45 bg-gradient-to-r from-gold/18 via-gold-soft/40 to-surface px-4 py-2.5 text-xs text-ink shadow-sm">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <Megaphone className="h-4 w-4 shrink-0 text-gold" />
+            <div className="min-w-0">
+              <span className="mr-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-gold">
+                Host · {activeHostAnnouncement.senderName}:
+              </span>
+              <span className="font-semibold text-ink">{activeHostAnnouncement.text}</span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isHost && onHostAnnounce && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnnounceDraft(activeHostAnnouncement.text);
+                    setAnnounceOpen(true);
+                  }}
+                  className="cursor-pointer rounded-md border border-gold/35 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold/20"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onHostAnnounce(null)}
+                  className="cursor-pointer rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-muted hover:text-crimson"
+                >
+                  Clear
+                </button>
+              </>
+            )}
+            {!isHost && (
+              <button
+                type="button"
+                onClick={() => setDismissedAnnounceId(activeHostAnnouncement.id)}
+                aria-label="Dismiss host announcement"
+                className="cursor-pointer rounded-md p-1 text-muted hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isHost && announceOpen && onHostAnnounce && (
+        <form
+          onSubmit={handleSubmitHostAnnouncement}
+          className="mt-3 flex flex-col gap-2 rounded-xl border border-gold/45 bg-surface p-3 sm:flex-row sm:items-center"
+        >
+          <input
+            type="text"
+            maxLength={140}
+            autoFocus
+            value={announceDraft}
+            onChange={(e) => setAnnounceDraft(e.target.value)}
+            placeholder="Broadcast a gold banner to everyone in this room..."
+            className="min-h-[38px] flex-1 rounded-lg border border-input-line bg-canvas px-3 text-base text-ink placeholder-placeholder focus:border-gold focus:outline-none sm:text-xs"
+          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="submit"
+              className="cursor-pointer inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-gold px-3 text-xs font-bold text-[#050811] hover:bg-gold/90"
+            >
+              <Megaphone className="h-3.5 w-3.5" />
+              <span>{announceDraft.trim() ? 'Broadcast' : 'Clear'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnnounceOpen(false)}
+              className="cursor-pointer inline-flex min-h-[38px] items-center rounded-lg border border-line bg-canvas px-2.5 text-xs font-semibold text-muted hover:text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </>
+  );
 
   // ==================== LOBBY VIEW ====================
   if (room.phase === 'LOBBY') {
@@ -850,7 +1117,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     };
 
     return (
-      <main className="mx-auto max-w-[1280px] px-3 pb-32 pt-4 sm:px-6 sm:pt-6 md:pb-28">
+      <main className="mx-auto max-w-[1560px] px-3 pb-32 pt-4 sm:px-6 sm:pt-6 md:pb-28">
         {/* Matchday War Room Pass Banner */}
         <div className="relative overflow-hidden rounded-2xl bg-stage p-5 text-white shadow-xl sm:p-7">
           {/* Subtle stadium spotlight halo */}
@@ -889,9 +1156,23 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               </div>
 
               {/* Room Title */}
-              <h1 className="font-display mt-2 truncate text-3xl font-bold tracking-wide text-white sm:text-4xl">
-                {room.roomName}
-              </h1>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <h1 className="font-display truncate text-3xl font-bold tracking-wide text-white sm:text-4xl">
+                  {room.roomName}
+                </h1>
+                {room.settings.isOfficial && (
+                  <span className="inline-flex items-center gap-1 rounded border border-gold/45 bg-gold-soft px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Official
+                  </span>
+                )}
+                {room.hostIsOwner && (
+                  <span className="inline-flex items-center gap-1 rounded border border-gold/30 bg-white/8 px-2 py-0.5 text-[11px] font-semibold text-gold">
+                    <Crown className="h-3 w-3" />
+                    Creator
+                  </span>
+                )}
+              </div>
 
               {/* Room ID and Invite CTA */}
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -925,6 +1206,9 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 </div>
                 <div className="font-mono text-sm font-bold text-white">
                   <span className="text-stage-highlight">{humanCount}</span> human · {aiCount} AI
+                  {(room.spectators?.length ?? 0) > 0 && (
+                    <span className="text-sky-300"> · {room.spectators!.length} watching</span>
+                  )}
                 </div>
               </div>
               <button
@@ -937,7 +1221,57 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               </button>
             </div>
           </div>
+          {isHost && (onToggleChatMute || onToggleRoomLock || onHostAnnounce) && (
+            <div className="relative z-10 mt-4 flex flex-wrap items-center gap-2 border-t border-white/12 pt-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-stage-muted">
+                Host Controls:
+              </span>
+              {onToggleChatMute && (
+                <button
+                  type="button"
+                  onClick={() => onToggleChatMute(!room.chatMuted)}
+                  className={`cursor-pointer inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    room.chatMuted
+                      ? 'border-crimson/55 bg-crimson/20 text-red-200'
+                      : 'border-white/15 bg-white/8 text-white hover:bg-white/15'
+                  }`}
+                >
+                  <MessageSquareOff className="h-3.5 w-3.5" />
+                  <span>{room.chatMuted ? 'Chat Muted' : 'Mute Chat'}</span>
+                </button>
+              )}
+              {onToggleRoomLock && (
+                <button
+                  type="button"
+                  onClick={() => onToggleRoomLock(!room.roomLocked)}
+                  className={`cursor-pointer inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    room.roomLocked
+                      ? 'border-gold/55 bg-gold/20 text-gold'
+                      : 'border-white/15 bg-white/8 text-white hover:bg-white/15'
+                  }`}
+                >
+                  {room.roomLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                  <span>{room.roomLocked ? 'Seats Locked' : 'Lock Seats'}</span>
+                </button>
+              )}
+              {onHostAnnounce && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnnounceDraft(activeHostAnnouncement?.text ?? '');
+                    setAnnounceOpen((v) => !v);
+                  }}
+                  className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/15 px-2.5 py-1 text-xs font-semibold text-gold transition-colors hover:bg-gold/25"
+                >
+                  <Megaphone className="h-3.5 w-3.5" />
+                  <span>Announce</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {hostAnnouncementBannerNode}
 
         {/* Mobile Navigation Tabs */}
         <div className="mt-4 flex rounded-xl border border-line bg-surface p-1 shadow-xs sm:hidden">
@@ -1067,24 +1401,26 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                   const franchise = FRANCHISE_MAP[slot.teamCode];
                   const isMine = slot.sessionId === sessionId;
                   const takenByOther = !slot.isAI && !isMine && slot.connected;
+                  const seatLockedOut = Boolean(room.roomLocked && !isMine && slot.isAI && !isHost);
+                  const seatDisabled = takenByOther || seatLockedOut;
                   const primaryHex = franchise.primaryColor;
                   const titleCount = franchise.titles;
 
                   return (
+                    <div key={slot.teamCode} className="relative flex flex-col">
                     <button
-                      key={slot.teamCode}
                       type="button"
-                      disabled={takenByOther}
+                      disabled={seatDisabled}
                       onClick={() => {
                         if (isMine) {
                           onReleaseTeam();
-                        } else if (!takenByOther) {
+                        } else if (!seatDisabled) {
                           playBidSound();
                           onClaimTeam(slot.teamCode);
                         }
                       }}
-                      className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                        takenByOther
+                      className={`group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        seatDisabled
                           ? 'border-line bg-surface/75 opacity-70 cursor-not-allowed'
                           : isMine
                             ? 'border-accent bg-accent-soft ring-2 ring-accent/30 shadow-md cursor-pointer'
@@ -1179,7 +1515,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         {/* Bottom Action Pill */}
                         <div className="mt-3.5 flex items-center justify-between border-t border-line/60 pt-2.5">
                           <div className="font-mono text-xs font-semibold text-muted">
-                            Purse: <span className="text-ink font-bold">{formatLakhsToCrores(room.settings.initialPurseLakhs)}</span>
+                            Purse: <span className="text-ink font-bold">{formatLakhsToCrores(slot.purseLakhs)}</span>
                           </div>
 
                           <div>
@@ -1192,6 +1528,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                               <span className="inline-flex items-center gap-1 rounded-lg bg-subtle px-3 py-1 text-xs font-semibold text-muted">
                                 <span>Occupied</span>
                               </span>
+                            ) : seatLockedOut ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-subtle px-3 py-1 text-xs font-semibold text-muted">
+                                <Lock className="h-3 w-3" />
+                                <span>Locked</span>
+                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1 text-xs font-bold text-accent-ink shadow-xs group-hover:bg-accent-hover transition-colors">
                                 <span>Take Seat →</span>
@@ -1201,6 +1542,44 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         </div>
                       </div>
                     </button>
+                    {isHost && onKickTeam && !slot.isAI && !isMine && (
+                      <div className="absolute right-3 top-3 z-10 flex items-center gap-1">
+                        {confirmKickTeam === slot.teamCode ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onKickTeam(slot.teamCode);
+                                setConfirmKickTeam(null);
+                              }}
+                              className="cursor-pointer rounded-md bg-crimson px-2 py-1 text-[10px] font-bold text-white shadow hover:opacity-90"
+                            >
+                              Kick → AI
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmKickTeam(null)}
+                              aria-label="Cancel kick"
+                              className="cursor-pointer rounded-md border border-line bg-surface p-1 text-muted hover:text-ink"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmKickTeam(slot.teamCode)}
+                            title={`Hand ${slot.teamCode} back to AI`}
+                            aria-label={`Kick ${slot.managerName} from ${slot.teamCode}`}
+                            className="cursor-pointer inline-flex items-center gap-1 rounded-md border border-line bg-surface/95 px-2 py-1 text-[10px] font-semibold text-muted shadow-sm hover:border-crimson/50 hover:text-crimson"
+                          >
+                            <UserX className="h-3 w-3" />
+                            <span>Kick</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    </div>
                   );
                 })}
               </div>
@@ -1321,9 +1700,15 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                   {isIplFormat && (
                     <label className="flex items-start justify-between gap-3 rounded-xl border border-line bg-canvas p-4 cursor-pointer hover:border-input-line transition-colors">
                       <div>
-                        <div className="text-sm font-bold text-ink">Pre-Auction Retentions</div>
+                        <div className="text-sm font-bold text-ink">
+                          {room.settings.format === 'MINI'
+                            ? 'Carryover Franchise Squads'
+                            : 'Pre-Auction Retentions'}
+                        </div>
                         <div className="mt-0.5 text-xs text-muted">
-                          Opens the Retention &amp; RTM Room (up to 4 picks per team; unused slots become RTM cards).
+                          {room.settings.format === 'MINI'
+                            ? 'Teams start with 11–13 retained players deducted from ₹120 Cr (or toggle off for ₹55 Cr fresh draft).'
+                            : 'Opens the Retention & RTM Room (up to 6 picks: max 5 capped, max 2 Indian uncapped).'}
                         </div>
                       </div>
                       <input
@@ -1483,6 +1868,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               </span>
             </div>
 
+            {room.spectators && room.spectators.length > 0 && (
+              <div className="mt-2.5 flex items-center gap-1.5 border-b border-subtle pb-2 text-xs text-muted">
+                <Eye className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                <span className="truncate">
+                  <strong className="text-ink">Spectators ({room.spectators.length}):</strong>{' '}
+                  {room.spectators.map((s) => s.name).join(', ')}
+                </span>
+              </div>
+            )}
+
             <div className="mt-3 min-h-[260px] max-h-[380px] flex-1 space-y-2.5 overflow-y-auto pr-1">
               {room.chat.length === 0 ? (
                 <div className="py-12 text-center text-xs text-muted">
@@ -1490,12 +1885,25 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 </div>
               ) : (
                 room.chat.map((c) => (
-                  <div key={c.id} className="text-sm">
-                    <span className="font-semibold text-accent-text">
-                      {c.teamCode ? `${c.teamCode} · ` : ''}
-                      {c.senderName}:
-                    </span>{' '}
-                    <span className="text-ink">{c.text}</span>
+                  <div key={c.id} className="group flex items-start justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-accent-text">
+                        {c.teamCode ? `${c.teamCode} · ` : ''}
+                        {c.senderName}:
+                      </span>{' '}
+                      <span className="text-ink break-words">{c.text}</span>
+                    </div>
+                    {isHost && onDeleteChatMessage && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteChatMessage(c.id, 'ROOM')}
+                        title="Delete message"
+                        aria-label="Delete message"
+                        className="cursor-pointer shrink-0 rounded p-1 text-muted opacity-60 transition-opacity hover:bg-crimson-soft hover:text-crimson hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 ))
               )}
@@ -1519,15 +1927,17 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               <input
                 type="text"
                 maxLength={200}
+                disabled={Boolean(room.chatMuted && !isHost)}
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Message managers..."
-                className="w-full rounded-lg border border-input-line bg-canvas px-3 py-2 text-sm text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none"
+                placeholder={room.chatMuted && !isHost ? 'Chat is muted by host' : 'Message managers...'}
+                className="w-full rounded-lg border border-input-line bg-canvas px-3 py-2 text-sm text-ink placeholder-placeholder focus:border-accent focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <button
                 type="submit"
+                disabled={Boolean(room.chatMuted && !isHost)}
                 aria-label="Send message"
-                className="cursor-pointer rounded-lg bg-accent p-2.5 text-accent-ink hover:bg-accent-hover transition-colors"
+                className="cursor-pointer rounded-lg bg-accent p-2.5 text-accent-ink hover:bg-accent-hover transition-colors disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -1536,8 +1946,8 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         </div>
 
         {/* Sticky Mobile/Desktop Launchpad Bar */}
-        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md px-4 py-3 pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.45)]">
-          <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3">
+        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md px-4 pt-3 pb-dock shadow-[0_-8px_24px_rgba(0,0,0,0.45)]">
+          <div className="mx-auto flex max-w-[1560px] items-center justify-between gap-3">
             {/* Left: Chosen seat snapshot */}
             <div className="flex min-w-0 items-center gap-3">
               {myTeam ? (
@@ -1555,7 +1965,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     <div className="text-xs text-muted">
                       Manager: <strong className="text-ink">{myTeam.managerName}</strong> ·{' '}
                       <span className="font-mono text-accent-text font-bold">
-                        {formatLakhsToCrores(room.settings.initialPurseLakhs)}
+                        {formatLakhsToCrores(myTeam.purseLakhs)}
                       </span>
                     </div>
                   </div>
@@ -1718,8 +2128,14 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             title="Include in host accelerated queue"
                           />
                         )}
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold">{p.name}</div>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedPlayerId(id)}
+                          className="group min-w-0 flex-1 cursor-pointer text-left"
+                        >
+                          <div className="truncate font-semibold transition-colors group-hover:text-accent-text">
+                            {p.name}
+                          </div>
                           <div className="flex flex-wrap items-center gap-1 text-[10px]">
                             <span className="font-mono text-muted">
                               {p.role} · {formatLakhsToCrores(p.basePriceLakhs)}
@@ -1730,7 +2146,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                               </span>
                             )}
                           </div>
-                        </div>
+                        </button>
                       </div>
                       {myTeam && onSubmitNominations && (
                         <button
@@ -1779,6 +2195,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             )}
           </div>
         </div>
+        {playerStatsModalNode}
       </main>
     );
   }
@@ -1794,7 +2211,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     const completedTrades = room.trades.filter((t) => t.status === 'ACCEPTED');
 
     return (
-      <main className="mx-auto max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 sm:pt-8 md:pb-20">
+      <main className="mx-auto max-w-[1560px] px-4 pb-24 pt-6 sm:px-8 sm:pt-8 md:pb-20">
         <section className="overflow-hidden rounded-2xl border border-gold/40 bg-stage p-6 text-white shadow-xl sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1959,7 +2376,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             onClick={() => setInspectTeamCode(null)}
           >
             <div
-              className="animate-sheet-up max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 pb-safe"
+              className="animate-sheet-up max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
@@ -1990,24 +2407,30 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               ) : (
                 <ul className="mt-4 divide-y divide-divider text-sm">
                   {inspectedTeam.players.map((p) => (
-                    <li key={p.playerId} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold text-ink">
-                            {p.name}{' '}
-                            {p.overseas && (
-                              <span className="ml-1 text-[10px] font-semibold text-gold">OS</span>
-                            )}
-                          </div>
-                          <div className="text-xs text-muted">
-                            {ROLE_LABELS[p.role]} · {p.country}
+                    <li key={p.playerId}>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPlayerId(p.playerId)}
+                        className="group flex w-full cursor-pointer items-center justify-between gap-3 py-2.5 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-ink transition-colors group-hover:text-accent-text">
+                              {p.name}{' '}
+                              {p.overseas && (
+                                <span className="ml-1 text-[10px] font-semibold text-gold">OS</span>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted">
+                              {ROLE_LABELS[p.role]} · {p.country}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <span className="tabular-nums font-mono shrink-0 font-semibold text-accent-text">
-                        {formatLakhsToCrores(p.priceLakhs)}
-                      </span>
+                        <span className="tabular-nums font-mono shrink-0 font-semibold text-accent-text">
+                          {formatLakhsToCrores(p.priceLakhs)}
+                        </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -2016,6 +2439,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setTradeInitialPartner(inspectedTeam.teamCode);
                     setInspectTeamCode(null);
                     setTradeOpen(true);
                   }}
@@ -2044,12 +2468,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               open={tradeOpen}
               room={room}
               myTeam={myTeam}
-              onClose={() => setTradeOpen(false)}
+              initialPartnerTeam={tradeInitialPartner}
+              onClose={() => {
+                setTradeOpen(false);
+                setTradeInitialPartner(null);
+              }}
               onProposeTrade={onProposeTrade}
               onRespondTrade={onRespondTrade}
+              onSendTradeChat={(text, targetTeamCode) =>
+                onSendChat(text, { channel: 'TRADE', targetTeamCode })
+              }
             />
           </Suspense>
         )}
+        {playerStatsModalNode}
       </main>
     );
   }
@@ -2074,7 +2506,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     const maxScore = Math.max(1, ...rankings.map((r) => r.eval.overallScore));
 
     return (
-      <main className="mx-auto max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 sm:pt-8 md:pb-20">
+      <main className="mx-auto max-w-[1560px] px-4 pb-24 pt-6 sm:px-8 sm:pt-8 md:pb-20">
         {/* Championship Hero Spotlight */}
         <section
           className="relative overflow-hidden rounded-2xl border border-line bg-stage text-white"
@@ -2102,6 +2534,24 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               </div>
 
               <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShareCardOpen(true)}
+                  className="cursor-pointer inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-[#050811] transition-colors hover:bg-gold/90"
+                >
+                  <Share2 className="h-4 w-4" />
+                  <span>Share Draft Card</span>
+                </button>
+                {onOpenLeaderboard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLeaderboard(isSignedIn ? 'leaderboard' : 'profile')}
+                    className="cursor-pointer inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-gold/45 bg-gold/12 px-4 py-2.5 text-sm font-semibold text-gold transition-colors hover:bg-gold/20"
+                  >
+                    <Trophy className="h-4 w-4" />
+                    <span>{isSignedIn ? 'Rankings' : 'Save to Career'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onPlayAgain}
@@ -2270,7 +2720,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         <section className="mt-5 grid grid-cols-1 divide-y divide-subtle overflow-hidden rounded-2xl border border-line bg-surface sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
           <div className="flex items-center gap-3.5 p-4 sm:p-5">
             {awards.mostExpensive ? (
-              <>
+              <button
+                type="button"
+                onClick={() => setInspectedPlayerId(awards.mostExpensive!.playerId)}
+                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
+              >
                 <PlayerAvatar
                   playerId={awards.mostExpensive.playerId}
                   name={awards.mostExpensive.name}
@@ -2279,7 +2733,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-muted">Most Expensive Buy</div>
-                  <div className="truncate text-sm font-bold text-ink">
+                  <div className="truncate text-sm font-bold text-ink transition-colors group-hover:text-accent-text">
                     {awards.mostExpensive.name}
                   </div>
                   <div className="font-mono text-xs font-semibold tabular-nums text-gold">
@@ -2287,7 +2741,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     <span className="text-muted">{awards.mostExpensive.teamCode}</span>
                   </div>
                 </div>
-              </>
+              </button>
             ) : (
               <div>
                 <div className="text-[11px] font-medium text-muted">Most Expensive Buy</div>
@@ -2298,7 +2752,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
           <div className="flex items-center gap-3.5 border-t border-subtle p-4 sm:border-l sm:border-t-0 sm:p-5 lg:border-l-0">
             {awards.steal ? (
-              <>
+              <button
+                type="button"
+                onClick={() => setInspectedPlayerId(awards.steal!.playerId)}
+                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
+              >
                 <PlayerAvatar
                   playerId={awards.steal.playerId}
                   name={awards.steal.name}
@@ -2307,13 +2765,15 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-muted">Biggest Value Steal</div>
-                  <div className="truncate text-sm font-bold text-ink">{awards.steal.name}</div>
+                  <div className="truncate text-sm font-bold text-ink transition-colors group-hover:text-accent-text">
+                    {awards.steal.name}
+                  </div>
                   <div className="font-mono text-xs font-semibold tabular-nums text-accent-text">
                     {formatLakhsToCrores(awards.steal.priceLakhs)} ·{' '}
                     <span className="text-muted">Rtg {awards.steal.rating}</span>
                   </div>
                 </div>
-              </>
+              </button>
             ) : (
               <div>
                 <div className="text-[11px] font-medium text-muted">Biggest Value Steal</div>
@@ -2617,12 +3077,16 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 pt-3 border-t border-accent/15 text-xs">
                       {topBuy && (
-                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1 text-slate-300">
+                        <button
+                          type="button"
+                          onClick={() => setInspectedPlayerId(topBuy.playerId)}
+                          className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1 text-slate-300 transition-colors hover:bg-black/60 hover:text-white"
+                        >
                           <Crown className="h-3.5 w-3.5 text-gold" />
                           <span>Anchor:</span>
                           <strong className="text-white">{topBuy.name}</strong>
                           <span className="font-mono text-gold font-semibold">({formatLakhsToCrores(topBuy.priceLakhs)})</span>
-                        </div>
+                        </button>
                       )}
                       <div className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1 text-slate-300">
                         <span>💰 War Chest:</span>
@@ -2759,9 +3223,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                                   : 'border-rose-500/30 bg-rose-500/15 text-rose-300';
 
                           return (
-                            <div
+                            <button
                               key={p.playerId}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas/70 px-3 py-2 transition-colors hover:border-white/20"
+                              type="button"
+                              onClick={() => setInspectedPlayerId(p.playerId)}
+                              className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas/70 px-3 py-2 text-left transition-colors hover:border-white/25 hover:bg-canvas"
                             >
                               <div className="flex min-w-0 items-center gap-2.5">
                                 <span className="w-5 shrink-0 text-center font-mono text-xs font-bold text-muted tabular-nums">
@@ -2770,7 +3236,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                                 <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="xs" />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="truncate font-semibold text-ink text-sm">
+                                    <span className="truncate font-semibold text-ink text-sm transition-colors group-hover:text-accent-text">
                                       {p.name}
                                     </span>
                                     {p.overseas && (
@@ -2798,7 +3264,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                                   {formatLakhsToCrores(p.priceLakhs)}
                                 </span>
                               </div>
-                            </div>
+                            </button>
                           );
                         })}
 
@@ -2846,17 +3312,19 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {ev.bench.map((p) => (
-                          <div
+                          <button
                             key={p.playerId}
-                            className="flex items-center justify-between rounded-lg bg-canvas px-2.5 py-1.5 text-xs border border-white/5"
+                            type="button"
+                            onClick={() => setInspectedPlayerId(p.playerId)}
+                            className="group flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/5 bg-canvas px-2.5 py-1.5 text-left text-xs transition-colors hover:border-white/20"
                           >
-                            <span className="truncate text-ink font-medium">
+                            <span className="truncate font-medium text-ink transition-colors group-hover:text-accent-text">
                               {p.name} <span className="text-[10px] text-muted">({p.role})</span>
                             </span>
                             <span className="font-mono text-accent-text text-[11px]">
                               {formatLakhsToCrores(p.priceLakhs)}
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -2964,9 +3432,11 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         ? Math.round(((war.finalPriceLakhs - war.basePriceLakhs) / war.basePriceLakhs) * 100)
                         : 0;
                     return (
-                      <div
+                      <button
                         key={war.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas p-3.5"
+                        type="button"
+                        onClick={() => setInspectedPlayerId(war.playerId)}
+                        className="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas p-3.5 text-left transition-colors hover:border-input-line"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <PlayerAvatar
@@ -2976,7 +3446,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             size="sm"
                           />
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-bold text-ink">
+                            <div className="truncate text-sm font-bold text-ink transition-colors group-hover:text-accent-text">
                               {war.playerName}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
@@ -2994,7 +3464,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             {formatLakhsToCrores(war.basePriceLakhs)} → +{jumpPct}% · {war.winnerTeam}
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -3104,6 +3574,15 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           </Suspense>
         </div>
 
+        <div className="mt-8">
+          <Suspense fallback={null}>
+            <AuctionReplayPanel
+              lots={room.lotReplays ?? []}
+              onInspectPlayer={(id) => setInspectedPlayerId(id)}
+            />
+          </Suspense>
+        </div>
+
         <Suspense fallback={null}>
           <SeasonAndLineupPanel
             teams={room.teams}
@@ -3112,13 +3591,30 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             rankings={rankings}
             voiceOn={voiceOn}
             enforceMin18Rule={room.settings.enforceMin18Rule}
+            onInspectPlayer={(id) => setInspectedPlayerId(id)}
+            onOpenShareCard={() => setShareCardOpen(true)}
           />
         </Suspense>
+
+        {shareCardOpen && (
+          <Suspense fallback={null}>
+            <ShareReportCardModal
+              open={shareCardOpen}
+              onClose={() => setShareCardOpen(false)}
+              teams={room.teams}
+              rankings={rankings}
+              initialTeamCode={activeEntry?.team.teamCode ?? myTeam?.teamCode ?? null}
+              roomName={room.roomName}
+              enforceMin18={room.settings.enforceMin18Rule}
+            />
+          </Suspense>
+        )}
 
         <footer className="mt-10 border-t border-line pt-5 text-center text-xs text-muted">
           BidCamp · Created by{' '}
           <span className="font-semibold text-ink">Subba Kishan Addagalla</span>
         </footer>
+        {playerStatsModalNode}
       </main>
     );
   }
@@ -3143,7 +3639,9 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
       : SET_LABELS[currentPlayer.setId]
     : 'Next Lot';
 
-  const quickJump1 = nextBidLakhs + 50;
+  const jump1Delta = room.settings.format === 'WPL' ? 10 : 50;
+  const jump2Delta = room.settings.format === 'WPL' ? 25 : 100;
+  const quickJump1 = nextBidLakhs + jump1Delta;
 
   let currentLotBidsCount = 0;
   for (const entry of room.bidLog) {
@@ -3175,7 +3673,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
     (room.phase === 'LIVE' || room.phase === 'PAUSED');
 
   return (
-    <main className="mx-auto max-w-[1360px] px-0 pb-0 pt-0 md:px-6 md:pb-16 md:pt-5">
+    <main className="mx-auto max-w-[1560px] px-0 pb-0 pt-0 md:px-6 md:pb-16 md:pt-5">
       {/* Mobile-First Auction Room (inspired by compact single-hand layout) */}
       <MobileAuctionLayout
         room={room}
@@ -3200,12 +3698,14 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         onPause={onPause}
         onResume={onResume}
         onSkip={onSkip}
+        onOpenAccelerated={onOpenAccelerated}
         onEndAuction={onEndAuction}
         onSubmitSealedBid={onSubmitSealedBid}
         onLeaveRoom={onLeaveRoom}
         onOpenQueue={() => setQueueOpen(true)}
         onOpenTrade={() => setTradeOpen(true)}
         onInspectTeam={(code) => setInspectTeamCode(code)}
+        onInspectPlayer={(id) => setInspectedPlayerId(id)}
         watchlist={watchlist}
         onToggleWatchlist={handleToggleWatchlist}
         activeSoundboard={activeSoundboard}
@@ -3213,21 +3713,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         activeBluff={activeBluff}
         onSendBluff={onSendBluff ? handleTriggerBluff : undefined}
         squadGap={squadGap}
+        liveSquadStatus={liveSquadStatus}
         rivalThreats={rivalThreats}
+        spectators={room.spectators}
+        onReleaseTeam={onReleaseTeam}
         onUndoLastLot={onUndoLastLot}
         onOpenAnalytics={() => setAnalyticsOpen(true)}
+        onOpenReplay={() => setReplayOpen(true)}
         muted={muted}
         ambienceOn={ambienceOn}
         voiceOn={voiceOn}
-        voiceMenuOpen={voiceMenuOpen}
         setVoiceMenuOpen={setVoiceMenuOpen}
-        voices={voices}
-        selectedVoiceURI={selectedVoiceURI}
         onToggleMute={handleToggleMute}
         onToggleAmbience={handleToggleAmbience}
         onToggleVoice={handleToggleVoice}
-        onSelectVoice={handleSelectVoice}
-        mobileVoiceMenuRef={mobileVoiceMenuRef}
       />
 
       {/* Desktop Layout */}
@@ -3238,6 +3737,24 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           <h1 className="font-display text-2xl font-bold tracking-wide text-ink">
             {room.roomName}
           </h1>
+          {room.settings.isOfficial && (
+            <span className="inline-flex items-center gap-1 rounded border border-gold/45 bg-gold-soft px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold">
+              <ShieldCheck className="h-3 w-3" />
+              Official
+            </span>
+          )}
+          {room.hostIsOwner && (
+            <span className="inline-flex items-center gap-1 rounded border border-gold/30 bg-gold-soft/50 px-2 py-0.5 text-[10px] font-semibold text-gold">
+              <Crown className="h-3 w-3" />
+              Creator
+            </span>
+          )}
+          {room.roomLocked && (
+            <span className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-0.5 text-[10px] font-semibold text-muted">
+              <Lock className="h-3 w-3" />
+              Seats Locked
+            </span>
+          )}
           <button
             type="button"
             onClick={handleCopyCode}
@@ -3253,12 +3770,21 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               {Math.min(room.currentPlayerIndex + 1, room.totalPoolSize)}/{room.totalPoolSize}
             </span>{' '}
             · {currentSetLabel}
+            {(room.spectators?.length ?? 0) > 0 && (
+              <>
+                {' · '}
+                <span className="inline-flex items-center gap-1 font-medium text-accent-text">
+                  <Eye className="h-3 w-3" />
+                  {room.spectators!.length} watching
+                </span>
+              </>
+            )}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {isSpeechSupported() && (
-            <div ref={voiceMenuRef} className="relative flex items-center">
+            <div className="relative flex items-center">
               <button
                 type="button"
                 onClick={handleToggleVoice}
@@ -3276,57 +3802,12 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               <button
                 type="button"
                 onClick={() => setVoiceMenuOpen((o) => !o)}
-                aria-label="Choose female auctioneer voice"
+                aria-label="Choose auctioneer voice"
                 title="Choose voice"
                 className="cursor-pointer rounded-r-lg border border-l-0 border-line bg-surface px-2 py-2 text-xs text-muted transition-colors hover:bg-subtle"
               >
                 ▾
               </button>
-
-              {voiceMenuOpen && (
-                <div className="absolute right-0 top-11 z-40 w-64 rounded-xl border border-line bg-surface p-3 shadow-xl">
-                  <div className="flex items-center justify-between border-b border-subtle pb-2">
-                    <span className="text-xs font-semibold text-ink">Auctioneer Voice</span>
-                    <button
-                      type="button"
-                      onClick={speakVoicePreview}
-                      className="cursor-pointer text-[11px] font-semibold text-accent-text"
-                    >
-                      Test voice
-                    </button>
-                  </div>
-                  {voices.length === 0 ? (
-                    <p className="mt-2.5 text-xs text-muted">
-                      Using default female-tuned browser voice.
-                    </p>
-                  ) : (
-                    <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                      {voices.slice(0, 12).map((v) => {
-                        const active =
-                          selectedVoiceURI === v.voiceURI ||
-                          (!selectedVoiceURI && voices[0]?.voiceURI === v.voiceURI);
-                        return (
-                          <button
-                            key={v.voiceURI}
-                            type="button"
-                            onClick={() => handleSelectVoice(v.voiceURI)}
-                            className={`cursor-pointer flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
-                              active
-                                ? 'bg-accent/10 font-semibold text-accent-text'
-                                : 'text-ink hover:bg-canvas'
-                            }`}
-                          >
-                            <span className="truncate">{v.name}</span>
-                            <span className="shrink-0 font-mono text-[10px] opacity-70">
-                              {v.lang}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           )}
 
@@ -3351,6 +3832,18 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             <BarChart3 className="h-3.5 w-3.5 text-accent-text" />
             <span className="hidden lg:inline">Analytics</span>
           </button>
+
+          {(room.lotReplays?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => setReplayOpen(true)}
+              title="Scrub bid-by-bid auction replay timeline"
+              className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+            >
+              <History className="h-3.5 w-3.5 text-gold" />
+              <span className="hidden lg:inline">Replay</span>
+            </button>
+          )}
 
           {myTeam && (
             <button
@@ -3457,6 +3950,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <SkipForward className="h-3.5 w-3.5" />
                 Gavel Now
               </button>
+              {onOpenAccelerated &&
+                room.settings.includeAccelerated &&
+                !room.acceleratedStarted && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccelerated}
+                    disabled={room.phase !== 'LIVE' && room.phase !== 'PAUSED'}
+                    title="Move remaining pool to Team-Nominated Accelerated Round"
+                    className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-accent/45 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent-text hover:bg-accent/20 disabled:opacity-35"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span className="hidden lg:inline">Accelerated</span>
+                  </button>
+                )}
               {onUndoLastLot && (
                 <button
                   type="button"
@@ -3467,6 +3974,54 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 >
                   <Undo2 className="h-3.5 w-3.5" />
                   <span className="hidden lg:inline">Undo Last</span>
+                </button>
+              )}
+              {onToggleChatMute && (
+                <button
+                  type="button"
+                  onClick={() => onToggleChatMute(!room.chatMuted)}
+                  title={room.chatMuted ? 'Unmute room chat' : 'Mute room chat'}
+                  aria-label={room.chatMuted ? 'Unmute room chat' : 'Mute room chat'}
+                  className={`cursor-pointer rounded-lg border p-2 transition-colors ${
+                    room.chatMuted
+                      ? 'border-crimson/55 bg-crimson-soft text-crimson'
+                      : 'border-line bg-surface text-muted hover:text-ink'
+                  }`}
+                >
+                  <MessageSquareOff className="h-4 w-4" />
+                </button>
+              )}
+              {onToggleRoomLock && (
+                <button
+                  type="button"
+                  onClick={() => onToggleRoomLock(!room.roomLocked)}
+                  title={room.roomLocked ? 'Unlock seat claims' : 'Lock open seats'}
+                  aria-label={room.roomLocked ? 'Unlock seat claims' : 'Lock open seats'}
+                  className={`cursor-pointer rounded-lg border p-2 transition-colors ${
+                    room.roomLocked
+                      ? 'border-gold/55 bg-gold-soft text-gold'
+                      : 'border-line bg-surface text-muted hover:text-ink'
+                  }`}
+                >
+                  {room.roomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                </button>
+              )}
+              {onHostAnnounce && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnnounceDraft(activeHostAnnouncement?.text ?? '');
+                    setAnnounceOpen((v) => !v);
+                  }}
+                  title="Broadcast host banner"
+                  aria-label="Broadcast host banner"
+                  className={`cursor-pointer rounded-lg border p-2 transition-colors ${
+                    announceOpen || activeHostAnnouncement
+                      ? 'border-gold/55 bg-gold-soft text-gold'
+                      : 'border-line bg-surface text-muted hover:text-gold'
+                  }`}
+                >
+                  <Megaphone className="h-4 w-4" />
                 </button>
               )}
               <button
@@ -3488,6 +4043,8 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           </button>
         </div>
       </div>
+
+      {hostAnnouncementBannerNode}
 
       {/* Main Grid */}
       <div className="mt-5 grid gap-5 lg:grid-cols-12">
@@ -3642,13 +4199,20 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 <div key={currentPlayer.id} className="bc-swap-in">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex items-start gap-4 sm:gap-5">
-                      <PlayerAvatar
-                        playerId={currentPlayer.id}
-                        name={currentPlayer.name}
-                        role={currentPlayer.role}
-                        size="xl"
-                        className="border-white/15"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPlayerId(currentPlayer.id)}
+                        aria-label={`View full stats for ${currentPlayer.name}`}
+                        className="cursor-pointer shrink-0 rounded-xl transition-transform hover:scale-[1.02]"
+                      >
+                        <PlayerAvatar
+                          playerId={currentPlayer.id}
+                          name={currentPlayer.name}
+                          role={currentPlayer.role}
+                          size="xl"
+                          className="border-white/15"
+                        />
+                      </button>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-stage-highlight">
                           <span>{currentSetLabel}</span>
@@ -3661,9 +4225,15 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                           </span>
                         </div>
                         <div className="mt-1.5 flex items-center gap-2.5">
-                          <h2 className="font-display text-4xl font-bold leading-none tracking-wide text-white sm:text-5xl">
-                            {currentPlayer.name}
-                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedPlayerId(currentPlayer.id)}
+                            className="cursor-pointer text-left"
+                          >
+                            <h2 className="font-display text-4xl font-bold leading-none tracking-wide text-white transition-colors hover:text-stage-highlight sm:text-5xl">
+                              {currentPlayer.name}
+                            </h2>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleToggleWatchlist(currentPlayer.id)}
@@ -3710,33 +4280,70 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/12 pt-5 sm:grid-cols-4">
+                  <div
+                    className={`mt-6 grid grid-cols-2 gap-4 border-t border-white/12 pt-5 ${
+                      currentPlayer.role === 'AR' ? 'sm:grid-cols-6' : 'sm:grid-cols-4'
+                    }`}
+                  >
                     <div>
                       <div className="text-xs text-stage-muted">Matches</div>
                       <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
                         {currentPlayer.stats.matches}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-xs text-stage-muted">
-                        {currentPlayer.role === 'BOWL' ? 'Wickets' : 'Runs'}
-                      </div>
-                      <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
-                        {currentPlayer.role === 'BOWL'
-                          ? currentPlayer.stats.wickets
-                          : currentPlayer.stats.runs.toLocaleString()}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-stage-muted">
-                        {currentPlayer.role === 'BOWL' ? 'Economy' : 'Strike Rate'}
-                      </div>
-                      <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
-                        {currentPlayer.role === 'BOWL'
-                          ? currentPlayer.stats.economy.toFixed(1)
-                          : currentPlayer.stats.strikeRate.toFixed(1)}
-                      </div>
-                    </div>
+                    {currentPlayer.role === 'AR' ? (
+                      <>
+                        <div>
+                          <div className="text-xs text-stage-muted">Runs</div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.stats.runs.toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stage-muted">Strike Rate</div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.stats.strikeRate.toFixed(1)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stage-muted">Wickets</div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.stats.wickets}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stage-muted">Economy</div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.stats.economy > 0
+                              ? currentPlayer.stats.economy.toFixed(1)
+                              : '—'}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <div className="text-xs text-stage-muted">
+                            {currentPlayer.role === 'BOWL' ? 'Wickets' : 'Runs'}
+                          </div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.role === 'BOWL'
+                              ? currentPlayer.stats.wickets
+                              : currentPlayer.stats.runs.toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stage-muted">
+                            {currentPlayer.role === 'BOWL' ? 'Economy' : 'Strike Rate'}
+                          </div>
+                          <div className="tabular-nums font-mono mt-0.5 text-xl font-semibold text-white">
+                            {currentPlayer.role === 'BOWL'
+                              ? currentPlayer.stats.economy.toFixed(1)
+                              : currentPlayer.stats.strikeRate.toFixed(1)}
+                          </div>
+                        </div>
+                      </>
+                    )}
                     <div>
                       <div className="text-xs text-stage-muted">Past Teams</div>
                       <div className="mt-1 text-sm font-semibold text-stage-muted">
@@ -4110,8 +4717,68 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 );
               })()}
 
+              {/* Live Squad Needs & Balance Warnings right above Bidding Paddle */}
+              {myTeam && liveSquadStatus && (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-white/12 pt-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-stage-muted tabular-nums">
+                    <span>
+                      OS Left{' '}
+                      <strong className={liveSquadStatus.osLeft <= 1 ? 'text-stage-gold' : 'text-white'}>
+                        {liveSquadStatus.osLeft}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      WK{' '}
+                      <strong className={liveSquadStatus.wkCount === 0 ? 'text-[#FF8A8A]' : 'text-white'}>
+                        {liveSquadStatus.wkCount}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Pace{' '}
+                      <strong className={liveSquadStatus.paceScore < 68 ? 'text-stage-gold' : 'text-stage-highlight'}>
+                        {liveSquadStatus.paceScore}/100
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Spin{' '}
+                      <strong className={liveSquadStatus.spinScore < 64 ? 'text-stage-gold' : 'text-stage-highlight'}>
+                        {liveSquadStatus.spinScore}/100
+                      </strong>
+                    </span>
+                  </div>
+
+                  {liveSquadStatus.alerts.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      {liveSquadStatus.alerts.slice(0, 3).map((alert, idx) => {
+                        const toneCls =
+                          alert.tone === 'crimson'
+                            ? 'text-[#FFA4A4]'
+                            : alert.tone === 'gold'
+                              ? 'text-stage-gold'
+                              : alert.tone === 'accent'
+                                ? 'text-stage-highlight'
+                                : 'text-stage-muted';
+                        return (
+                          <React.Fragment key={alert.id}>
+                            {idx > 0 && (
+                              <span aria-hidden="true" className="text-white/25">
+                                ·
+                              </span>
+                            )}
+                            <span className={`font-semibold ${toneCls}`}>{alert.text}</span>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Bidding Action Paddle */}
-              <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-3">
                   {userHoldsBid ? (
                     <div className="inline-flex min-h-[50px] items-center gap-2.5 rounded-xl bg-white/15 px-6 text-base font-bold text-white ring-1 ring-stage-highlight/60">
@@ -4135,8 +4802,9 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
                   {!userHoldsBid && myBidEligibility.canBid && myTeam && (() => {
                     const slotsAfter = Math.max(0, myTeam.minSquad - myTeam.players.length - 1);
-                    const maxAllowed = myTeam.purseLakhs - slotsAfter * 30;
-                    const quickJump2 = nextBidLakhs + 100;
+                    const slotReserveLakhs = room.settings.format === 'WPL' ? 10 : 30;
+                    const maxAllowed = myTeam.purseLakhs - slotsAfter * slotReserveLakhs;
+                    const quickJump2 = nextBidLakhs + jump2Delta;
                     return (
                       <>
                         {quickJump1 <= maxAllowed && (
@@ -4145,7 +4813,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             onClick={() => onBid(quickJump1)}
                             className="cursor-pointer whitespace-nowrap rounded-xl border border-white/20 bg-white/[0.08] px-3.5 py-3 text-xs font-semibold text-white transition-colors hover:bg-white/[0.16] active:scale-[0.98]"
                           >
-                            +₹50L ({formatLakhsToCrores(quickJump1)})
+                            +{formatCompactCurrency(jump1Delta)} ({formatLakhsToCrores(quickJump1)})
                           </button>
                         )}
                         {quickJump2 <= maxAllowed && (
@@ -4154,7 +4822,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                             onClick={() => onBid(quickJump2)}
                             className="cursor-pointer whitespace-nowrap rounded-xl border border-white/20 bg-white/[0.08] px-3.5 py-3 text-xs font-semibold text-white transition-colors hover:bg-white/[0.16] active:scale-[0.98]"
                           >
-                            +₹1 Cr ({formatLakhsToCrores(quickJump2)})
+                            +{formatCompactCurrency(jump2Delta)} ({formatLakhsToCrores(quickJump2)})
                           </button>
                         )}
                       </>
@@ -4229,7 +4897,13 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                   <div className="flex flex-wrap items-center gap-3 text-xs text-stage-muted">
                     <span>
                       Top Buy:{' '}
-                      <strong className="text-white">{awards.mostExpensive.name}</strong>{' '}
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPlayerId(awards.mostExpensive!.playerId)}
+                        className="cursor-pointer font-bold text-white hover:text-stage-highlight hover:underline"
+                      >
+                        {awards.mostExpensive.name}
+                      </button>{' '}
                       <span className="font-mono text-stage-gold">
                         {formatLakhsToCrores(awards.mostExpensive.priceLakhs)}
                       </span>
@@ -4237,7 +4911,13 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     {awards.steal && awards.steal.playerId !== awards.mostExpensive.playerId && (
                       <span>
                         Steal:{' '}
-                        <strong className="text-stage-highlight">{awards.steal.name}</strong>{' '}
+                        <button
+                          type="button"
+                          onClick={() => setInspectedPlayerId(awards.steal!.playerId)}
+                          className="cursor-pointer font-bold text-stage-highlight hover:underline"
+                        >
+                          {awards.steal.name}
+                        </button>{' '}
                         <span className="font-mono">
                           {formatLakhsToCrores(awards.steal.priceLakhs)}
                         </span>
@@ -4312,30 +4992,60 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
 
             {sideTab === 'chat' && (
               <div className="mt-4">
+                {room.spectators && room.spectators.length > 0 && (
+                  <div className="mb-2.5 flex items-center gap-1.5 border-b border-subtle pb-2 text-xs text-muted">
+                    <Eye className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                    <span className="truncate">
+                      <strong className="text-ink">Spectator Gallery ({room.spectators.length}):</strong>{' '}
+                      {room.spectators.map((s) => s.name).join(', ')}
+                    </span>
+                  </div>
+                )}
                 <div className="max-h-48 space-y-2 overflow-y-auto pr-1 text-sm">
-                  {room.chat.map((c) => (
-                    <div key={c.id}>
-                      <span className="font-semibold text-accent-text">
-                        {c.teamCode ? `${c.teamCode} · ` : ''}
-                        {c.senderName}:
-                      </span>{' '}
-                      <span className="text-ink">{c.text}</span>
+                  {room.chat.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-muted">
+                      No messages yet. Say hello to managers and spectators!
                     </div>
-                  ))}
+                  ) : (
+                    room.chat.map((c) => (
+                      <div key={c.id} className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-accent-text">
+                            {c.teamCode ? `${c.teamCode} · ` : 'Spectator · '}
+                            {c.senderName}:
+                          </span>{' '}
+                          <span className="text-ink break-words">{c.text}</span>
+                        </div>
+                        {isHost && onDeleteChatMessage && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteChatMessage(c.id, 'ROOM')}
+                            title="Delete message"
+                            aria-label="Delete message"
+                            className="cursor-pointer shrink-0 rounded p-1 text-muted opacity-60 transition-opacity hover:bg-crimson-soft hover:text-crimson hover:opacity-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
                 <form onSubmit={handleChatSubmit} className="mt-3 flex gap-2">
                   <input
                     type="text"
                     maxLength={200}
+                    disabled={Boolean(room.chatMuted && !isHost)}
                     value={chatText}
                     onChange={(e) => setChatText(e.target.value)}
-                    placeholder="Send a message..."
-                    className="w-full rounded-lg border border-input-line bg-surface px-3 py-2 text-base sm:text-sm text-ink placeholder-placeholder focus:border-accent focus:outline-none"
+                    placeholder={room.chatMuted && !isHost ? 'Chat is muted by host' : 'Send a message...'}
+                    className="w-full rounded-lg border border-input-line bg-surface px-3 py-2 text-base sm:text-sm text-ink placeholder-placeholder focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <button
                     type="submit"
+                    disabled={Boolean(room.chatMuted && !isHost)}
                     aria-label="Send message"
-                    className="cursor-pointer rounded-lg bg-accent p-2.5 text-accent-ink hover:bg-accent-hover"
+                    className="cursor-pointer rounded-lg bg-accent p-2.5 text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <Send className="h-4 w-4" />
                   </button>
@@ -4359,14 +5069,18 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {myTeam.players.map((p) => (
-                      <div
+                      <button
                         key={p.playerId}
-                        className="flex items-center justify-between gap-2.5 rounded-xl bg-canvas px-3 py-2 text-sm"
+                        type="button"
+                        onClick={() => setInspectedPlayerId(p.playerId)}
+                        className="group flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl bg-canvas px-3 py-2 text-left text-sm transition-colors hover:bg-subtle"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
                           <div className="min-w-0">
-                            <div className="truncate font-semibold text-ink">{p.name}</div>
+                            <div className="truncate font-semibold text-ink transition-colors group-hover:text-accent-text">
+                              {p.name}
+                            </div>
                             <div className="text-xs text-muted">
                               {p.role} {p.overseas ? '· OS' : ''}
                             </div>
@@ -4375,7 +5089,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                         <span className="tabular-nums font-mono shrink-0 text-xs font-semibold text-accent-text">
                           {formatLakhsToCrores(p.priceLakhs)}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -4404,13 +5118,17 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   {nextPlayers.map((p, idx) => (
-                    <div
+                    <button
                       key={p.id}
-                      className="flex items-center gap-3 rounded-xl bg-surface-alt px-3 py-2.5"
+                      type="button"
+                      onClick={() => setInspectedPlayerId(p.id)}
+                      className="group flex w-full cursor-pointer items-center gap-3 rounded-xl bg-surface-alt px-3 py-2.5 text-left transition-colors hover:bg-subtle"
                     >
                       <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold text-ink">{p.name}</div>
+                        <div className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent-text">
+                          {p.name}
+                        </div>
                         <div className="text-[11px] text-muted">
                           #{idx + 1} · {p.role} ·{' '}
                           <span className="font-mono text-ink-soft">
@@ -4418,7 +5136,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                           </span>
                         </div>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </section>
@@ -4513,9 +5231,41 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     Teams
                   </button>
                 </div>
+                <div className="mt-3 flex items-center justify-between border-t border-subtle pt-2.5 text-[11px] text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="h-3.5 w-3.5 text-accent-text" />
+                    <span>{room.spectators?.length ?? 0} watching</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onReleaseTeam}
+                    className="cursor-pointer font-semibold text-muted hover:text-ink"
+                  >
+                    Watch as spectator
+                  </button>
+                </div>
               </div>
             );
           })()}
+
+          {!myTeam && (
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-ink">
+                  <Eye className="h-4 w-4 text-accent-text" />
+                  <span>Spectator Gallery</span>
+                </div>
+                {(room.spectators?.length ?? 0) > 0 && (
+                  <span className="font-mono text-xs font-semibold text-accent-text">
+                    {room.spectators!.length} watching
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-muted">
+                You are watching the gavel live. Send reactions or join the room chat anytime, or inspect an AI franchise below to claim an open seat.
+              </p>
+            </div>
+          )}
 
           <div className="rounded-2xl border border-line bg-surface p-5">
             <div className="flex items-center justify-between border-b border-subtle pb-3">
@@ -4537,58 +5287,92 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                     : 0;
 
                 return (
-                  <button
-                    key={team.teamCode}
-                    type="button"
-                    onClick={() => setInspectTeamCode(team.teamCode)}
-                    className={`cursor-pointer w-full rounded-lg px-2.5 py-2.5 text-left transition-colors ${
-                      isLeading
-                        ? 'bg-gold-soft'
-                        : isMine
-                          ? 'bg-accent-soft'
-                          : 'hover:bg-surface-alt'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <TeamCrest teamCode={team.teamCode} size="xs" />
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-ink">
-                            {team.teamCode}
-                            {isMine && (
-                              <span className="ml-1.5 text-[11px] font-semibold text-accent-text">
-                                You
-                              </span>
-                            )}
-                            {isLeading && (
-                              <span className="ml-1.5 text-[11px] font-semibold text-gold">
-                                Leading
-                              </span>
+                  <div key={team.teamCode} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setInspectTeamCode(team.teamCode)}
+                      className={`cursor-pointer min-w-0 flex-1 rounded-lg px-2.5 py-2.5 text-left transition-colors ${
+                        isLeading
+                          ? 'bg-gold-soft'
+                          : isMine
+                            ? 'bg-accent-soft'
+                            : 'hover:bg-surface-alt'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamCrest teamCode={team.teamCode} size="xs" />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold text-ink">
+                              {team.teamCode}
+                              {isMine && (
+                                <span className="ml-1.5 text-[11px] font-semibold text-accent-text">
+                                  You
+                                </span>
+                              )}
+                              {isLeading && (
+                                <span className="ml-1.5 text-[11px] font-semibold text-gold">
+                                  Leading
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-xs text-muted">{team.managerName}</div>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <div className="tabular-nums font-mono text-sm font-semibold text-ink">
+                            {formatLakhsToCrores(team.purseLakhs)}
+                          </div>
+                          <div className="tabular-nums font-mono text-[11px] text-muted">
+                            {team.players.length}/{team.maxSquad} · {overseas}/{team.maxOverseas} OS
+                            {room.settings.enableRtm && team.rtmRemaining > 0 && (
+                              <span className="ml-1 font-semibold text-gold">· {team.rtmRemaining} RTM</span>
                             )}
                           </div>
-                          <div className="truncate text-xs text-muted">{team.managerName}</div>
                         </div>
                       </div>
-
-                      <div className="shrink-0 text-right">
-                        <div className="tabular-nums font-mono text-sm font-semibold text-ink">
-                          {formatLakhsToCrores(team.purseLakhs)}
-                        </div>
-                        <div className="tabular-nums font-mono text-[11px] text-muted">
-                          {team.players.length}/{team.maxSquad} · {overseas}/{team.maxOverseas} OS
-                          {room.settings.enableRtm && team.rtmRemaining > 0 && (
-                            <span className="ml-1 font-semibold text-gold">· {team.rtmRemaining} RTM</span>
-                          )}
-                        </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-subtle">
+                        <div
+                          className={`h-full rounded-full ${isLeading ? 'bg-gold' : 'bg-accent'}`}
+                          style={{ width: `${pursePct}%` }}
+                        />
                       </div>
-                    </div>
-                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-subtle">
-                      <div
-                        className={`h-full rounded-full ${isLeading ? 'bg-gold' : 'bg-accent'}`}
-                        style={{ width: `${pursePct}%` }}
-                      />
-                    </div>
-                  </button>
+                    </button>
+                    {isHost && onKickTeam && !team.isAI && !isMine && (
+                      confirmKickTeam === team.teamCode ? (
+                        <div className="flex shrink-0 flex-col gap-1 pr-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onKickTeam(team.teamCode);
+                              setConfirmKickTeam(null);
+                            }}
+                            className="cursor-pointer rounded bg-crimson px-1.5 py-0.5 text-[10px] font-bold text-white hover:opacity-90"
+                          >
+                            AI
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmKickTeam(null)}
+                            className="cursor-pointer rounded bg-subtle px-1.5 py-0.5 text-[10px] text-muted hover:text-ink"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKickTeam(team.teamCode)}
+                          title={`Hand ${team.teamCode} back to AI`}
+                          aria-label={`Kick ${team.managerName} from ${team.teamCode}`}
+                          className="cursor-pointer shrink-0 rounded-lg p-1.5 text-muted hover:bg-crimson-soft hover:text-crimson"
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -4604,7 +5388,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           onClick={() => setInspectTeamCode(null)}
         >
           <div
-            className="animate-sheet-up max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 pb-safe"
+            className="animate-sheet-up max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
@@ -4638,31 +5422,80 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
               </div>
             ) : (
               <ul className="mt-4 divide-y divide-divider text-sm">
-                {inspectedTeam.players.map((p) => (
-                  <li key={p.playerId} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-ink">
-                          {p.name}{' '}
-                          {p.overseas && (
-                            <span className="ml-1 text-[10px] font-semibold text-gold">OS</span>
-                          )}
+                {inspectedTeam.players.map((p) => {
+                  const canReauction = Boolean(
+                    isHost &&
+                      onReauctionPlayer &&
+                      !p.isRetained &&
+                      (room.phase === 'LIVE' || room.phase === 'PAUSED')
+                  );
+                  return (
+                    <li key={p.playerId} className="flex items-center justify-between gap-2 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPlayerId(p.playerId)}
+                        className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <PlayerAvatar playerId={p.playerId} name={p.name} role={p.role} size="sm" />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-ink transition-colors group-hover:text-accent-text">
+                              {p.name}{' '}
+                              {p.overseas && (
+                                <span className="ml-1 text-[10px] font-semibold text-gold">OS</span>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted">
+                              {ROLE_LABELS[p.role]} · {p.country}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-xs text-muted">
-                          {ROLE_LABELS[p.role]} · {p.country}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="tabular-nums font-mono shrink-0 font-semibold text-accent-text">
-                      {formatLakhsToCrores(p.priceLakhs)}
-                    </span>
-                  </li>
-                ))}
+                        <span className="tabular-nums font-mono shrink-0 font-semibold text-accent-text">
+                          {formatLakhsToCrores(p.priceLakhs)}
+                        </span>
+                      </button>
+                      {canReauction && (
+                        confirmReauctionId === p.playerId ? (
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onReauctionPlayer?.(p.playerId);
+                                setConfirmReauctionId(null);
+                                setInspectTeamCode(null);
+                              }}
+                              className="cursor-pointer rounded-md bg-gold px-2 py-1 text-[10px] font-bold text-[#050811] hover:bg-gold/90"
+                            >
+                              Refund & Re-bid
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReauctionId(null)}
+                              aria-label="Cancel re-auction"
+                              className="cursor-pointer rounded-md p-1 text-muted hover:text-ink"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReauctionId(p.playerId)}
+                            title="Refund purse and re-auction next"
+                            aria-label={`Re-auction ${p.name}`}
+                            className="cursor-pointer shrink-0 rounded-lg border border-gold/35 bg-gold-soft/50 p-1.5 text-gold hover:bg-gold-soft"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
 
-            {inspectedTeam.isAI && !myTeam && (
+            {inspectedTeam.isAI && !myTeam && (!room.roomLocked || isHost) && (
               <button
                 type="button"
                 onClick={() => {
@@ -4672,6 +5505,19 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
                 className="cursor-pointer mt-5 w-full rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink hover:bg-accent-hover"
               >
                 Claim {inspectedTeam.teamCode} Seat
+              </button>
+            )}
+            {isHost && onKickTeam && !inspectedTeam.isAI && inspectedTeam.sessionId !== sessionId && (
+              <button
+                type="button"
+                onClick={() => {
+                  onKickTeam(inspectedTeam.teamCode);
+                  setInspectTeamCode(null);
+                }}
+                className="cursor-pointer mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-crimson/45 bg-crimson-soft py-2.5 text-sm font-semibold text-crimson hover:opacity-90"
+              >
+                <UserX className="h-4 w-4" />
+                <span>Hand {inspectedTeam.teamCode} Back to AI</span>
               </button>
             )}
           </div>
@@ -4716,6 +5562,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
             watchlist={watchlist}
             onToggleWatchlist={handleToggleWatchlist}
             onSetWatchlistMaxBid={handleSetWatchlistMaxBid}
+            onInspectPlayer={(id) => setInspectedPlayerId(id)}
           />
         </Suspense>
       )}
@@ -4726,7 +5573,7 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
           onClick={() => setAnalyticsOpen(false)}
         >
           <div
-            className="animate-sheet-up flex max-h-[90vh] w-full max-w-4xl flex-col overflow-y-auto rounded-t-2xl border border-line bg-canvas p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 pb-safe"
+            className="animate-sheet-up flex max-h-[90vh] w-full max-w-4xl flex-col overflow-y-auto rounded-t-2xl border border-line bg-canvas p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between border-b border-subtle pb-3">
@@ -4749,18 +5596,70 @@ export const AuctionRoomView: React.FC<AuctionRoomViewProps> = ({
         </div>
       )}
 
+      {replayOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4 backdrop-blur-md"
+          onClick={() => setReplayOpen(false)}
+        >
+          <div
+            className="animate-sheet-up flex max-h-[90vh] w-full max-w-5xl flex-col overflow-y-auto rounded-t-2xl border border-line bg-canvas p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-subtle pb-3">
+              <h2 className="font-display text-3xl font-bold text-ink">
+                Live Auction Replay &amp; Bid Timeline
+              </h2>
+              <button
+                type="button"
+                onClick={() => setReplayOpen(false)}
+                aria-label="Close auction replay"
+                className="cursor-pointer rounded-full p-2 text-muted hover:bg-subtle hover:text-ink"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <Suspense fallback={null}>
+              <AuctionReplayPanel
+                lots={room.lotReplays ?? []}
+                onInspectPlayer={(id) => setInspectedPlayerId(id)}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+
       {myTeam && tradeOpen && (
         <Suspense fallback={null}>
           <TradeModal
             open={tradeOpen}
             room={room}
             myTeam={myTeam}
-            onClose={() => setTradeOpen(false)}
+            initialPartnerTeam={tradeInitialPartner}
+            onClose={() => {
+              setTradeOpen(false);
+              setTradeInitialPartner(null);
+            }}
             onProposeTrade={onProposeTrade}
             onRespondTrade={onRespondTrade}
+            onSendTradeChat={(text, targetTeamCode) =>
+              onSendChat(text, { channel: 'TRADE', targetTeamCode })
+            }
           />
         </Suspense>
       )}
+
+      <VoiceMenuPanel
+        open={voiceMenuOpen}
+        voices={voices}
+        selectedVoiceURI={selectedVoiceURI}
+        selectedProfileId={selectedVoiceProfileId}
+        onSelectVoice={handleSelectVoice}
+        onSelectProfile={handleSelectVoiceProfile}
+        onPreview={speakVoicePreview}
+        onClose={() => setVoiceMenuOpen(false)}
+      />
+
+      {playerStatsModalNode}
     </main>
   );
 };

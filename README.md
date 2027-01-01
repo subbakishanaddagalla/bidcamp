@@ -6,19 +6,19 @@
 >
 > **Created by Subba Kishan Addagalla**
 
-`React 19` · `TypeScript` · `Vite 8` · `Tailwind CSS v4` · `Three.js 3D Gavel` · `Express + WebSockets` · `PWA`
+`React 19` · `TypeScript` · `Vite 8` · `Tailwind CSS v4` · `Three.js 3D Gavel` · `Express + WebSockets` · `Firebase Auth & Firestore` · `PWA`
 
-[Formats](#-5-auction-formats) · [IPL 2025/26 Rules](#-authentic-ipl-202526-rules) · [Highlights](#-war-room--gameplay-highlights) · [Mini-Games](#-post-auction--trivia-mini-games) · [Getting Started](#-getting-started)
+[Formats](#-5-auction-formats) · [IPL 2025/26 Rules](#-authentic-ipl-202526-rules) · [Highlights](#-war-room--gameplay-highlights) · [Leaderboard & Host Tools](#-global-rankings--host-controls) · [Mini-Games](#-post-auction--trivia-mini-games) · [Getting Started](#-getting-started)
 
 ---
 
 ## 📊 At a Glance
 
-| 574 Players | 359 Shortlist | 11 Official Sets | 654 Total Pool | 10 AI Franchises |
+| 574 Players | 359 Shortlist | 11 Official Sets | 699 Total Pool | 10 AI Franchises |
 | :---: | :---: | :---: | :---: | :---: |
 | Full IPL Mega Pool | Real IPL Mini Draft | Marquee to Split Uncapped | IPL + Legends + WPL | Distinct Bidding Styles |
 
-**BidCamp** is a real-time multiplayer IPL cricket auction simulator powered by an authoritative Node.js + WebSocket server clock, distinct franchise AI personalities, 3D WebGL hammer-down physics, live player trading, and full post-auction season & Super Over simulations.
+**BidCamp** is a real-time multiplayer IPL & WPL cricket auction simulator powered by an authoritative Node.js + WebSocket server clock, distinct franchise AI personalities, 3D WebGL hammer-down physics, live player trading, Google-backed global rankings & season archives, and full post-auction season & Super Over simulations.
 
 ---
 
@@ -27,10 +27,10 @@
 | Format | Pool | Purse Cap | RTM Cards | Key Rule Highlights |
 | :--- | :---: | :---: | :---: | :--- |
 | 🏆 **Mega Auction** | **574** Players | `₹120 Cr` | Dynamic (`6 − Kept`) | Full 11-set rebuild, Retention Room, 75% spend floor, 18-man min |
-| ⚡ **Mini Auction** | **359** Shortlist | `₹55 Cr` | Disabled | Real **₹18 Cr overseas fee cap** — excess routes to BCCI Welfare Fund |
+| ⚡ **Mini Auction** | **359** Shortlist | `₹42–72 Cr` | Disabled | Asymmetric carryover cores & real **₹18 Cr overseas fee cap** |
 | 🔥 **Express 80** | **84** Stars | `₹85 Cr` | `1` Card | Fast evening draft built for 15-minute multiplayer battles |
 | 👑 **All-Time Legends** | **80** Icons | `₹120 Cr` | — | Sachin, Warne, Lara & Akram alongside ABD, Gayle & modern greats |
-| 💫 **WPL Stars** | **64** Stars | `₹85 Cr` | — | High-stakes Women's Premier League showcase draft |
+| 💫 **WPL Stars** | **85** Stars | `₹15 Cr` | — | Authentic 5-team WPL draft (`15–18` squad, max `6` OS, `₹10L–₹50L` base slabs) |
 
 ---
 
@@ -52,9 +52,9 @@ BidCamp enforces official IPL auction mechanics directly on the server:
 
 ## ✨ War Room & Gameplay Highlights
 
-### 🏟️ Live Multiplayer & Browser Refresh Recovery
-- **Authoritative WebSocket Rooms** (`Express` + `ws`) sync bids in real time across desktop and mobile.
-- **Refresh Persistence** saves your active room code in the URL (`?room=`) and `localStorage` so refreshing your browser automatically restores your franchise seat, purse, and live lot.
+### 🏟️ Live Multiplayer & Cross-Device Recovery
+- **Authoritative WebSocket Rooms** (`Express` + `ws`) sync bids in real time across desktop and mobile inside a balanced **`1560px` wide arena layout** with full-bleed background bands.
+- **Refresh & Host Recovery** saves your active room code in the URL (`?room=`) and `localStorage`, while verified Google sign-in lets room creators reclaim host controls across devices via `firebase-admin` ID-token verification.
 - **Two Lobby Layouts** — Switch smoothly between **Desks** cards and an interactive **Oval Table** boardroom view.
 - **Auctioneer & Host Controls** — Add custom players, pause/resume, gavel early, **Undo Last Lot**, or switch pacing between **Classic**, **Blitz**, and **Drama**.
 
@@ -75,6 +75,21 @@ BidCamp enforces official IPL auction mechanics directly on the server:
 
 ---
 
+## 🏅 Global Rankings & Host Controls
+
+### 🌐 Firebase Career Profiles & Global Leaderboard
+- **Google Sign-In & Persistent Stats** — Track auctions played, trophies, podiums, win rate, Best XI score, and Best Steal across sessions and devices in Cloud Firestore.
+- **Season Archives** — Browse past season champions alongside live standings, with separate filters for **All Rooms** vs **Multiplayer Only**.
+- **Privacy Controls** — Opt in/out of the public leaderboard and manage your display identity directly from your Career Profile.
+
+### 🛡️ Inline Owner & Host Moderation (Zero Separate Admin Portal)
+- **Site-Wide Announcement Banner & Pinned Official Rooms** — Official tournaments pin to the top of **Public Rooms** with a live card on **Home**, paired with a dismissible site-wide announcement bar (with optional room code join button).
+- **Close Stuck Rooms** — Verified site owner can close inactive or stuck public rooms via token-authenticated `DELETE /api/rooms/:roomId`.
+- **In-Room Moderation & Broadcasts** — Hosts can **Mute/Unmute chat**, **Lock/Unlock open seats**, **Delete chat messages**, **Kick a human seat back to AI**, broadcast a **gold Host Announcement banner**, and **Re-Auction any non-retained sold player** (automatically refunding their purse and restoring RTM).
+- **Leaderboard Management & Exports** — Site owner can **Rename** managers inline, **Promote/Remove Verified Co-Host** badges, **Hide/Restore** or **Remove** entries, **Reset/Archive Seasons**, **Export CSV**, and **Copy Top 10** standings.
+
+---
+
 ## 🏆 Homepage Arena, Post-Auction & Mini-Games
 
 | Feature | What You Can Do |
@@ -92,24 +107,28 @@ BidCamp enforces official IPL auction mechanics directly on the server:
 | Layer | Stack |
 | :--- | :--- |
 | **Frontend** | `React 19`, `TypeScript`, `Vite 8`, `Tailwind CSS v4`, `Three.js`, `Lucide React`, `vite-plugin-pwa` |
-| **Backend** | `Node.js`, `Express 4`, `ws` (WebSockets), `tsx` |
-| **Storage** | Authoritative in-memory rooms + `localStorage` / `sessionStorage` for reconnect recovery, manager badges & Hall of Fame |
+| **Backend** | `Node.js`, `Express 4`, `ws` (WebSockets), `firebase-admin` (ID-token verification), `tsx` |
+| **Persistence** | **Cloud Firestore** (dedicated `bidcamp` project: profiles, results, seasons & announcement banner) + authoritative in-memory rooms & `localStorage` reconnect recovery |
 
 ```text
 .
-├── server.ts                 # Express API, Vite middleware, photo proxy cache, WebSocket auction & duel engine
-├── index.html                # App entry HTML & OpenGraph metadata
-├── metadata.json             # App metadata
-├── .env.example              # Optional runtime environment template
-├── vite.config.ts            # Vite 8 + Tailwind v4 + PWA configuration
+├── server.ts                     # Express API, room close endpoint, photo proxy cache, WS auction & duel engine
+├── firestore.rules               # Hardened Firestore security rules (profiles, results, seasons, site announcement)
+├── firebase-blueprint.json       # Firestore schema blueprint
+├── firebase-applet-config.json   # Firebase client configuration (bidcamp project)
+├── index.html                    # App entry HTML & OpenGraph metadata
+├── metadata.json                 # App metadata
+├── .env.example                  # Optional runtime environment template
+├── vite.config.ts                # Vite 8 + Tailwind v4 + PWA configuration
 └── src/
-    ├── App.tsx               # Navigation, WebSocket reconnect, lazy-loaded routes & history
-    ├── components/           # Stadium hero, 11-set scout, showdown, purse planner, war room, 3D gavel, mini-games
-    ├── data/                 # 574 IPL + 80 Legends/WPL players (654 total), retentions, teams & photo map
-    ├── hooks/                # Device orientation lift-to-bid & PWA install hooks
-    ├── shared/               # Official IPL slab helpers, types, franchise AI & trade valuation engine
-    ├── theme/                # Stadium Night theme & franchise accent syncing
-    └── utils/                # Voiceover/audio, squad evaluator, season simulator & PNG card exporter
+    ├── App.tsx                   # Navigation, WebSocket reconnect, announcement state & lazy-loaded routes
+    ├── components/               # Stadium hero, 11-set scout, war room, 3D gavel, leaderboard, banners & mini-games
+    ├── data/                     # 574 IPL + Legends/WPL players (699 total), retentions, teams & photo map
+    ├── firebase/                 # Firebase Auth context, config & Firestore career/season/announcement services
+    ├── hooks/                    # Device orientation lift-to-bid & PWA install hooks
+    ├── shared/                   # Official IPL slab helpers, types, franchise AI & trade valuation engine
+    ├── theme/                    # Stadium Night theme & franchise accent syncing
+    └── utils/                    # Voiceover/audio, squad evaluator, season simulator & PNG card exporter
 ```
 
 ---
@@ -134,6 +153,8 @@ npm run dev
 | `npm run build` | Build production frontend bundle into `dist/` |
 | `npm start` | Start production server (`tsx server.ts`) |
 | `npm run clean` | Remove build artifacts |
+
+> **Firebase note:** Publish `firestore.rules` in your Firebase project's **Firestore → Security** tab whenever rules change, and allowlist your hosting domain under **Authentication → Settings → Authorized domains**.
 
 ---
 

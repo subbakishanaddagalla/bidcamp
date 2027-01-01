@@ -442,7 +442,7 @@ export const CricketGridView: React.FC = () => {
           onClick={() => setSelectedCell(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-md rounded-t-2xl border border-line sm:rounded-2xl bg-surface p-5 pb-safe shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+            className="animate-sheet-up w-full max-w-md rounded-t-2xl border border-line sm:rounded-2xl bg-surface p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />

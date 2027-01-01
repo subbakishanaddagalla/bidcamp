@@ -18,6 +18,7 @@ interface QueueDrawerModalProps {
   watchlist?: WatchlistMap;
   onToggleWatchlist?: (playerId: string) => void;
   onSetWatchlistMaxBid?: (playerId: string, maxBidLakhs?: number) => void;
+  onInspectPlayer?: (playerId: string) => void;
 }
 
 export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
@@ -27,6 +28,7 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
   watchlist = {},
   onToggleWatchlist,
   onSetWatchlistMaxBid,
+  onInspectPlayer,
 }) => {
   const [tab, setTab] = useState<'upcoming' | 'targets' | 'unsold'>('upcoming');
   const [search, setSearch] = useState('');
@@ -80,7 +82,7 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up flex max-h-[88vh] w-full max-w-2xl flex-col rounded-t-2xl border border-line bg-surface p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 pb-safe"
+        className="animate-sheet-up flex max-h-[88vh] w-full max-w-2xl flex-col rounded-t-2xl border border-line bg-surface p-5 pb-sheet shadow-[0_24px_60px_rgba(0,0,0,0.65)] sm:rounded-2xl sm:p-6 sm:pb-sheet"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-input-line sm:hidden" />
@@ -161,8 +163,8 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
               [
                 { id: 'ALL', label: 'All' },
                 { id: 'BAT', label: 'BAT' },
-                { id: 'WK', label: 'WK' },
                 { id: 'AR', label: 'AR' },
+                { id: 'WK', label: 'WK' },
                 { id: 'BOWL', label: 'BOWL' },
               ] as const
             ).map((opt) => {
@@ -215,23 +217,29 @@ export const QueueDrawerModal: React.FC<QueueDrawerModalProps> = ({
                         <Star className={`h-4 w-4 ${isStarred ? 'fill-current' : ''}`} />
                       </button>
                     )}
-                    <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-ink">
-                        {p.name}
-                        {p.overseas && (
-                          <span className="ml-1.5 text-[10px] font-semibold text-gold">OS</span>
-                        )}
+                    <button
+                      type="button"
+                      onClick={() => onInspectPlayer?.(p.id)}
+                      className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                    >
+                      <PlayerAvatar playerId={p.id} name={p.name} role={p.role} size="sm" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent-text">
+                          {p.name}
+                          {p.overseas && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-gold">OS</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted">
+                          {SET_LABELS[p.setId]} · {ROLE_LABELS[p.role]} · {p.country}
+                          {soldRecord && (
+                            <span className="ml-1.5 font-semibold text-accent-text">
+                              · Sold to {soldRecord.teamCode} ({formatLakhsToCrores(soldRecord.priceLakhs)})
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs text-muted">
-                        {SET_LABELS[p.setId]} · {ROLE_LABELS[p.role]} · {p.country}
-                        {soldRecord && (
-                          <span className="ml-1.5 font-semibold text-accent-text">
-                            · Sold to {soldRecord.teamCode} ({formatLakhsToCrores(soldRecord.priceLakhs)})
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                    </button>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
                     {isStarred && onSetWatchlistMaxBid && (

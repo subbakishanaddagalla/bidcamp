@@ -123,7 +123,7 @@ export const PursePlannerSection: React.FC<PursePlannerSectionProps> = ({
       className={
         compact
           ? 'px-4 pt-7'
-          : 'mx-auto max-w-[1320px] border-t border-white/10 mt-12 px-4 pt-10 sm:mt-16 sm:px-8 sm:pt-12'
+          : 'mx-auto max-w-[1560px] border-t border-white/10 mt-12 px-4 pt-10 sm:mt-16 sm:px-8 sm:pt-12'
       }
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

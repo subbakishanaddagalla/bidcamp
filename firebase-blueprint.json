@@ -1,0 +1,348 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public career profile and global leaderboard summary for a signed-in BidCamp manager. Contains zero PII (no email or phone).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "auctionsPlayed": {
+          "type": "integer"
+        },
+        "trophies": {
+          "type": "integer"
+        },
+        "podiums": {
+          "type": "integer"
+        },
+        "winRatePct": {
+          "type": "number"
+        },
+        "multiplayerWins": {
+          "type": "integer"
+        },
+        "multiplayerPlayed": {
+          "type": "integer"
+        },
+        "bestXiScore": {
+          "type": "integer"
+        },
+        "bestXiGrade": {
+          "type": "string",
+          "enum": ["S", "A+", "A", "B+", "B", "C", "DQ", "-"]
+        },
+        "bestXiTeamCode": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "bestXiRoomName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "bestStealName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "bestStealRating": {
+          "type": "integer"
+        },
+        "bestStealPriceLakhs": {
+          "type": "integer"
+        },
+        "bestStealValueIndex": {
+          "type": "number"
+        },
+        "bestStealTeamCode": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "lastResultId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isVerifiedHost": {
+          "type": "boolean"
+        },
+        "isHidden": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "isPublic",
+        "auctionsPlayed",
+        "trophies",
+        "podiums",
+        "winRatePct",
+        "multiplayerWins",
+        "multiplayerPlayed",
+        "bestXiScore",
+        "bestXiGrade",
+        "bestXiTeamCode",
+        "bestXiRoomName",
+        "bestStealName",
+        "bestStealRating",
+        "bestStealPriceLakhs",
+        "bestStealValueIndex",
+        "bestStealTeamCode",
+        "lastResultId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuctionResult": {
+      "title": "AuctionResult",
+      "description": "Immutable completed auction receipt stored under a user profile. Keyed by roomId to prevent duplicate submissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "format": {
+          "type": "string",
+          "enum": ["EXPRESS", "MINI", "MEGA", "LEGENDS", "WPL"]
+        },
+        "teamCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]+$"
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "totalTeams": {
+          "type": "integer"
+        },
+        "humanTeams": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "grade": {
+          "type": "string",
+          "enum": ["S", "A+", "A", "B+", "B", "C", "DQ", "-"]
+        },
+        "playersBought": {
+          "type": "integer"
+        },
+        "purseLeftLakhs": {
+          "type": "integer"
+        },
+        "disqualified": {
+          "type": "boolean"
+        },
+        "won": {
+          "type": "boolean"
+        },
+        "topBuyName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "topBuyPriceLakhs": {
+          "type": "integer"
+        },
+        "stealName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "stealRating": {
+          "type": "integer"
+        },
+        "stealPriceLakhs": {
+          "type": "integer"
+        },
+        "stealValueIndex": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "roomId",
+        "roomName",
+        "format",
+        "teamCode",
+        "rank",
+        "totalTeams",
+        "humanTeams",
+        "score",
+        "grade",
+        "playersBought",
+        "purseLeftLakhs",
+        "disqualified",
+        "won",
+        "topBuyName",
+        "topBuyPriceLakhs",
+        "stealName",
+        "stealRating",
+        "stealPriceLakhs",
+        "stealValueIndex",
+        "createdAt"
+      ]
+    },
+    "PrivateUserAccount": {
+      "title": "PrivateUserAccount",
+      "description": "Strictly owner-only PII record separated from public leaderboard profiles.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "SeasonDoc": {
+      "title": "SeasonDoc",
+      "description": "Current season metadata and archived season champion snapshots managed by the site owner.",
+      "type": "object",
+      "properties": {
+        "seasonNumber": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "isCurrent": {
+          "type": "boolean"
+        },
+        "championUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "championName": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "championTrophies": {
+          "type": "integer"
+        },
+        "championWinRatePct": {
+          "type": "number"
+        },
+        "championBestXiScore": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "seasonNumber",
+        "label",
+        "isCurrent",
+        "championUid",
+        "championName",
+        "championTrophies",
+        "championWinRatePct",
+        "championBestXiScore",
+        "updatedAt"
+      ]
+    },
+    "SiteAnnouncement": {
+      "title": "SiteAnnouncement",
+      "description": "Global single-line announcement banner published by the site owner.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["text", "roomCode", "active", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public career stats and global leaderboard entries (zero PII)."
+    },
+    "/profiles/{userId}/results/{resultId}": {
+      "schema": { "$ref": "#/entities/AuctionResult" },
+      "description": "Immutable completed auction receipts owned by userId and keyed by roomId."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUserAccount" },
+      "description": "Owner-only private account email record isolated from public reads."
+    },
+    "/seasons/{seasonId}": {
+      "schema": { "$ref": "#/entities/SeasonDoc" },
+      "description": "Current season pointer and archived season champion records (owner-write only)."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteAnnouncement" },
+      "description": "Publicly readable site configuration such as the owner announcement banner."
+    }
+  }
+}

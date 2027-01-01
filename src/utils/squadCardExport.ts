@@ -170,6 +170,15 @@ function getGradePalette(grade: string): {
   text: string;
   glow: string;
 } {
+  if (grade === 'S') {
+    return {
+      stroke: 'rgba(34, 211, 238, 0.95)',
+      bgTop: 'rgba(0, 240, 255, 0.28)',
+      bgBot: 'rgba(14, 116, 144, 0.42)',
+      text: '#67E8F9',
+      glow: 'rgba(0, 240, 255, 0.42)',
+    };
+  }
   if (grade === 'A+' || grade === 'A') {
     return {
       stroke: 'rgba(245, 197, 91, 0.85)',
@@ -239,8 +248,12 @@ export function buildSquadTextSummary(
   const lines = [
     `${f.name} (${team.teamCode}) — ${ev.personaTitle}`,
     statusLine,
+    `Purse Left: ${formatLakhsToCrores(team.purseLakhs)}${
+      ev.bestValueBuy
+        ? ` · Best Value: ${ev.bestValueBuy.name} (${formatLakhsToCrores(ev.bestValueBuy.priceLakhs)})`
+        : ''
+    }`,
     `Projection: ${ev.projectedFinish} · Title Odds ${ev.titleOdds} · Win Rate ${ev.winProbability}%`,
-    `Verdict: ${ev.scoutVerdict}`,
     '',
     `Playing XI (${xi.length}/11):`,
     ...xi.map((p, idx) => {
@@ -1188,3 +1201,437 @@ export function downloadSquadCardPng(
     loadLogoAndRender();
   }
 }
+
+export interface RenderedReportCard {
+  dataUrl: string;
+  blob: Blob | null;
+  filename: string;
+}
+
+/**
+ * Generates an Instagram/WhatsApp-ready 1080x1350 (4:5) Draft Report Card
+ * highlighting Playing XI, Best Value Buy, Purse Remaining, and Squad Grade (S / A+ / ...).
+ */
+export async function renderDraftReportCardImage(
+  team: TeamSlotState,
+  rank: number,
+  totalTeams: number,
+  roomName: string,
+  lineup?: ManualLineupConfig,
+  enforceMin18?: boolean
+): Promise<RenderedReportCard> {
+  const f = FRANCHISE_MAP[team.teamCode];
+  const ev = evaluateTeamSquad(team, enforceMin18);
+  const playersMap = new Map(team.players.map((p) => [p.playerId, p]));
+  const xi: BoughtPlayer[] =
+    lineup && lineup.starterIds.length > 0
+      ? lineup.starterIds
+          .map((id) => playersMap.get(id))
+          .filter((p): p is BoughtPlayer => Boolean(p))
+      : ev.playingXI;
+  const displayXi = xi.slice(0, 11);
+  const gradePal = getGradePalette(ev.grade);
+
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+    ]);
+  }
+
+  const logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let done = false;
+    const finish = (res: HTMLImageElement | null) => {
+      if (done) return;
+      done = true;
+      resolve(res);
+    };
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
+    img.src = resolveLogoUrl(team.teamCode);
+  });
+
+  const W = 1080;
+  const H = 1350;
+  const X = 64;
+  const CW = W - X * 2; // 952
+  const DISPLAY_FONT = '"Barlow Condensed", "Impact", "Arial Narrow", "Segoe UI", sans-serif';
+  const BODY_FONT = '"Inter", "Segoe UI", system-ui, sans-serif';
+  const MONO_FONT = '"JetBrains Mono", "SFMono-Regular", Consolas, monospace';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: '', blob: null, filename: `bidcamp-${team.teamCode.toLowerCase()}-report.png` };
+  }
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#091020');
+  bg.addColorStop(0.5, '#070B16');
+  bg.addColorStop(1, '#04060C');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(220, 170, 20, 220, 170, 600);
+  glow.addColorStop(0, hexToRgba(f.primaryColor, 0.36));
+  glow.addColorStop(0.5, hexToRgba(f.primaryColor, 0.08));
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, 720);
+
+  const rightGlow = ctx.createRadialGradient(W - 160, 180, 10, W - 160, 180, 420);
+  rightGlow.addColorStop(0, gradePal.glow);
+  rightGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = rightGlow;
+  ctx.fillRect(0, 0, W, 620);
+
+  // Top bar
+  const topBar = ctx.createLinearGradient(0, 0, W, 0);
+  topBar.addColorStop(0, f.primaryColor);
+  topBar.addColorStop(0.5, '#F5C55B');
+  topBar.addColorStop(1, f.primaryColor);
+  ctx.fillStyle = topBar;
+  ctx.fillRect(0, 0, W, 10);
+
+  drawRoundRect(ctx, 28, 28, W - 56, H - 56, 26);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  let y = 58;
+
+  // Header strip
+  drawPill(ctx, 'BIDCAMP DRAFT REPORT', X, y, {
+    bg: 'rgba(0, 240, 255, 0.14)',
+    border: 'rgba(0, 240, 255, 0.45)',
+    color: '#67E8F9',
+    font: `800 14px ${MONO_FONT}`,
+    padX: 14,
+    height: 30,
+    radius: 8,
+  });
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `600 16px ${BODY_FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(`${roomName.toUpperCase().slice(0, 30)}  ·  RANK #${rank}/${totalTeams}`, X + CW, y + 21);
+  ctx.textAlign = 'left';
+
+  y += 50;
+
+  // Hero card
+  drawRoundRect(ctx, X, y, CW, 174, 22);
+  const hGrad = ctx.createLinearGradient(X, y, X + CW, y + 174);
+  hGrad.addColorStop(0, hexToRgba(f.primaryColor, 0.34));
+  hGrad.addColorStop(0.6, 'rgba(13, 20, 36, 0.9)');
+  hGrad.addColorStop(1, 'rgba(7, 11, 20, 0.96)');
+  ctx.fillStyle = hGrad;
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(f.primaryColor, 0.45);
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  const crestSize = 118;
+  const cx = X + 24;
+  const cy = y + 28;
+  drawRoundRect(ctx, cx, cy, crestSize, crestSize, 22);
+  ctx.fillStyle = logoImg ? '#FFFFFF' : f.primaryColor;
+  ctx.fill();
+
+  ctx.save();
+  drawRoundRect(ctx, cx, cy, crestSize, crestSize, 22);
+  ctx.clip();
+  if (logoImg) {
+    const pad = 10;
+    const box = crestSize - pad * 2;
+    const sc = Math.min(box / logoImg.naturalWidth, box / logoImg.naturalHeight);
+    const dw = logoImg.naturalWidth * sc;
+    const dh = logoImg.naturalHeight * sc;
+    ctx.drawImage(logoImg, cx + (crestSize - dw) / 2, cy + (crestSize - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 42px ${DISPLAY_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(team.teamCode, cx + crestSize / 2, cy + crestSize / 2 + 14);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+
+  const infoX = cx + crestSize + 24;
+  const maxNameW = CW - (infoX - X) - 180;
+  const fSize = fitFontSize(ctx, f.name, DISPLAY_FONT, '800', 50, 32, maxNameW);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `800 ${fSize}px ${DISPLAY_FONT}`;
+  ctx.fillText(f.name, infoX, y + 70);
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = `500 18px ${BODY_FONT}`;
+  ctx.fillText(
+    `Manager: ${team.managerName}  ·  ${team.players.length} Players Signed`,
+    infoX,
+    y + 102
+  );
+
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = `800 22px ${DISPLAY_FONT}`;
+  ctx.fillText(ev.personaTitle, infoX, y + 138);
+
+  // Squad Grade Badge
+  const sw = 142;
+  const sh = 126;
+  const sx = X + CW - sw - 22;
+  const sy = y + 24;
+  drawRoundRect(ctx, sx, sy, sw, sh, 20);
+  const sg = ctx.createLinearGradient(sx, sy, sx, sy + sh);
+  sg.addColorStop(0, gradePal.bgTop);
+  sg.addColorStop(1, gradePal.bgBot);
+  ctx.fillStyle = sg;
+  ctx.fill();
+  ctx.strokeStyle = gradePal.stroke;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = gradePal.text;
+  ctx.font = `900 ${ev.grade.length > 2 ? 48 : 64}px ${DISPLAY_FONT}`;
+  ctx.fillText(ev.grade, sx + sw / 2, sy + 68);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `700 11px ${MONO_FONT}`;
+  ctx.fillText(`GRADE · ${ev.overallScore}/100`, sx + sw / 2, sy + 96);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = `700 10px ${MONO_FONT}`;
+  ctx.fillText(ev.gradeTierLabel.slice(0, 18), sx + sw / 2, sy + 114);
+  ctx.textAlign = 'left';
+
+  y += 192;
+
+  // 3 Highlight Summary Tiles: Purse Remaining | Best Value Buy | Projected Finish
+  const cGap = 14;
+  const cW = (CW - cGap * 2) / 3;
+  const cards = [
+    {
+      kicker: 'PURSE REMAINING',
+      title: formatLakhsToCrores(team.purseLakhs),
+      sub: `${ev.spentPct}% spent of ${formatLakhsToCrores(team.initialPurseLakhs)}`,
+      color: '#34D399',
+    },
+    {
+      kicker: 'BEST VALUE BUY',
+      title: ev.bestValueBuy ? ev.bestValueBuy.name : '—',
+      sub: ev.bestValueBuy
+        ? `${formatLakhsToCrores(ev.bestValueBuy.priceLakhs)} · ${ev.bestValueBuy.rating} OVR (${ev.bestValueBuy.role})`
+        : 'No auction buys yet',
+      color: '#FCD34D',
+    },
+    {
+      kicker: 'SEASON OUTLOOK',
+      title: `${ev.winProbability}% Win Rate`,
+      sub: ev.projectedFinish,
+      color: '#38BDF8',
+    },
+  ];
+
+  cards.forEach((c, idx) => {
+    const bx = X + idx * (cW + cGap);
+    drawRoundRect(ctx, bx, y, cW, 108, 16);
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `700 11px ${MONO_FONT}`;
+    ctx.fillText(c.kicker, bx + 16, y + 26);
+
+    const tSize = fitFontSize(ctx, c.title, DISPLAY_FONT, '800', 32, 20, cW - 32);
+    ctx.fillStyle = c.color;
+    ctx.font = `800 ${tSize}px ${DISPLAY_FONT}`;
+    ctx.fillText(c.title, bx + 16, y + 63);
+
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `500 13px ${BODY_FONT}`;
+    const subText = c.sub.length > 32 ? `${c.sub.slice(0, 30)}…` : c.sub;
+    ctx.fillText(subText, bx + 16, y + 89);
+  });
+
+  y += 126;
+
+  // Playing XI Section Header
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `800 28px ${DISPLAY_FONT}`;
+  ctx.fillText(`PLAYING XI (${displayXi.length}/11)`, X, y + 24);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `700 13px ${MONO_FONT}`;
+  ctx.fillText(
+    `BAT ${ev.battingRating}  ·  BOWL ${ev.bowlingRating}  ·  OS ${ev.counts.overseas}/4`,
+    X + CW,
+    y + 22
+  );
+  ctx.textAlign = 'left';
+
+  y += 38;
+
+  // 11 Player Rows (compact 68px spacing -> fits 11 rows inside 1350px cleanly!)
+  for (let idx = 0; idx < 11; idx++) {
+    const p = displayXi[idx];
+    const rowY = y + idx * 69;
+    const rowH = 60;
+
+    drawRoundRect(ctx, X, rowY, CW, rowH, 13);
+    if (!p) {
+      ctx.fillStyle = 'rgba(255,255,255,0.02)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.stroke();
+      ctx.fillStyle = '#64748B';
+      ctx.font = `600 15px ${MONO_FONT}`;
+      ctx.fillText(String(idx + 1).padStart(2, '0'), X + 18, rowY + 36);
+      ctx.fillText('Open Lineup Spot', X + 62, rowY + 36);
+      continue;
+    }
+
+    const isBestVal = Boolean(ev.bestValueBuy && p.playerId === ev.bestValueBuy.playerId);
+    const roleSt = ROLE_STYLES[p.role];
+    ctx.fillStyle = isBestVal
+      ? 'rgba(245, 197, 91, 0.09)'
+      : idx % 2 === 0
+        ? 'rgba(15, 23, 42, 0.8)'
+        : 'rgba(11, 17, 32, 0.58)';
+    ctx.fill();
+    ctx.strokeStyle = isBestVal ? 'rgba(245, 197, 91, 0.4)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748B';
+    ctx.font = `700 16px ${MONO_FONT}`;
+    ctx.fillText(String(idx + 1).padStart(2, '0'), X + 16, rowY + 36);
+
+    const avX = X + 68;
+    const avY = rowY + 30;
+    ctx.beginPath();
+    ctx.arc(avX, avY, 18, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(f.primaryColor, 0.8);
+    ctx.fill();
+    ctx.strokeStyle = roleSt.border;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 13px ${DISPLAY_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(getInitials(p.name), avX, avY + 5);
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = `700 20px ${BODY_FONT}`;
+    ctx.fillText(p.name, X + 100, rowY + 37);
+
+    let bx = X + 100 + ctx.measureText(p.name).width + 10;
+    if (lineup?.captainId === p.playerId) {
+      bx +=
+        drawPill(ctx, 'C', bx, rowY + 18, {
+          bg: 'rgba(245, 197, 91, 0.22)',
+          border: 'rgba(245, 197, 91, 0.65)',
+          color: '#FCD34D',
+          font: `800 11px ${MONO_FONT}`,
+          padX: 7,
+          height: 22,
+          radius: 6,
+        }) + 6;
+    }
+    if (lineup?.viceCaptainId === p.playerId) {
+      bx +=
+        drawPill(ctx, 'VC', bx, rowY + 18, {
+          bg: 'rgba(56, 189, 248, 0.2)',
+          border: 'rgba(56, 189, 248, 0.6)',
+          color: '#7DD3FC',
+          font: `800 11px ${MONO_FONT}`,
+          padX: 7,
+          height: 22,
+          radius: 6,
+        }) + 6;
+    }
+    if (p.overseas) {
+      bx +=
+        drawPill(ctx, 'OS', bx, rowY + 18, {
+          bg: 'rgba(251, 191, 36, 0.16)',
+          border: 'rgba(251, 191, 36, 0.45)',
+          color: '#FCD34D',
+          font: `800 10px ${MONO_FONT}`,
+          padX: 6,
+          height: 22,
+          radius: 6,
+        }) + 6;
+    }
+    if (isBestVal && bx + 95 < X + CW - 260) {
+      drawPill(ctx, 'STEAL', bx, rowY + 18, {
+        bg: 'rgba(16, 185, 129, 0.2)',
+        border: 'rgba(52, 211, 153, 0.5)',
+        color: '#6EE7B7',
+        font: `800 10px ${MONO_FONT}`,
+        padX: 8,
+        height: 22,
+        radius: 6,
+      });
+    }
+
+    drawPill(ctx, ROLE_LABELS[p.role].toUpperCase(), X + CW - 262, rowY + 17, {
+      bg: roleSt.bg,
+      border: roleSt.border,
+      color: roleSt.text,
+      font: `800 10px ${MONO_FONT}`,
+      padX: 10,
+      height: 25,
+      radius: 7,
+    });
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `700 15px ${MONO_FONT}`;
+    ctx.fillText(`OVR ${p.rating}`, X + CW - 116, rowY + 36);
+
+    ctx.fillStyle = '#34D399';
+    ctx.font = `800 17px ${MONO_FONT}`;
+    ctx.fillText(formatLakhsToCrores(p.priceLakhs), X + CW - 16, rowY + 36);
+    ctx.textAlign = 'left';
+  }
+
+  // Footer
+  const fy = H - 84;
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(X, fy);
+  ctx.lineTo(X + CW, fy);
+  ctx.stroke();
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `600 15px ${BODY_FONT}`;
+  ctx.fillText('BidCamp · IPL Mock Auction Arena', X, fy + 32);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FCD34D';
+  ctx.font = `700 15px ${BODY_FONT}`;
+  ctx.fillText('Created by Subba Kishan Addagalla', X + CW, fy + 32);
+  ctx.textAlign = 'left';
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png')
+  );
+
+  return {
+    dataUrl,
+    blob,
+    filename: `bidcamp-${team.teamCode.toLowerCase()}-report-card.png`,
+  };
+}
+

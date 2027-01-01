@@ -1,10 +1,13 @@
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { randomUUID } from 'crypto';
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import {
   AuctionFormat,
   AuctionReaction,
@@ -22,6 +25,9 @@ import {
   CustomPlayerInput,
   DuelQuestion,
   DuelRoomState,
+  LotReplayEntry,
+  LotReplayStep,
+  LotReplayStepType,
   MAX_ACCELERATED_NOMINATIONS_PER_TEAM,
   MAX_CAPPED_RETENTIONS,
   MAX_RETENTION_PICKS,
@@ -29,6 +35,7 @@ import {
   MINI_OVERSEAS_FEE_CAP_LAKHS,
   MIN_SQUAD_FOR_QUALIFICATION,
   OFFICIAL_BASE_PRICE_SLABS_LAKHS,
+  OFFICIAL_WPL_BASE_PRICE_SLABS_LAKHS,
   Player,
   PublicRoomSummary,
   RoomState,
@@ -39,8 +46,10 @@ import {
   ServerToClientMessage,
   SoundboardEvent,
   SoundboardId,
+  SpectatorInfo,
   TeamCode,
   TeamSlotState,
+  TradeNotice,
   TradeProposal,
   formatCompactCurrency,
   getNextBidLakhs,
@@ -61,9 +70,46 @@ import {
   estimatePlayerMarketValue,
   validateAndEvaluateTrade,
 } from './src/shared/tradeValuation.ts';
+import { isSiteOwnerEmail } from './src/shared/owner.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+let firebaseAdminProjectId: string | null = null;
+try {
+  const cfgRaw = readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+  const parsed = JSON.parse(cfgRaw) as { projectId?: string };
+  if (parsed.projectId) {
+    firebaseAdminProjectId = parsed.projectId;
+  }
+} catch {
+  firebaseAdminProjectId = process.env.GOOGLE_CLOUD_PROJECT || null;
+}
+
+const adminApp = firebaseAdminProjectId
+  ? getApps().length > 0
+    ? getApps()[0]
+    : initializeApp({ projectId: firebaseAdminProjectId })
+  : null;
+
+async function verifyFirebaseIdToken(
+  token: string | undefined
+): Promise<{ uid: string; email: string | null; emailVerified: boolean; isSiteOwner: boolean } | null> {
+  if (!adminApp || !token || typeof token !== 'string' || token.length < 20) return null;
+  try {
+    const decoded = await getAuth(adminApp).verifyIdToken(token);
+    const email = typeof decoded.email === 'string' ? decoded.email : null;
+    const emailVerified = Boolean(decoded.email_verified);
+    return {
+      uid: decoded.uid,
+      email,
+      emailVerified,
+      isSiteOwner: isSiteOwnerEmail(email, emailVerified),
+    };
+  } catch {
+    return null;
+  }
+}
 
 const AI_MANAGER_NAMES: Record<TeamCode, string> = {
   CSK: 'Fleming Bot',
@@ -84,6 +130,10 @@ interface InternalClient {
   duelId: string | null;
   sessionId: string | null;
   displayName: string;
+  joinedAt?: number;
+  uid?: string | null;
+  emailVerified?: boolean;
+  isSiteOwner?: boolean;
 }
 
 interface CompletedLotSnapshot {
@@ -99,6 +149,7 @@ interface CompletedLotSnapshot {
   unsoldIds: string[];
   soldHistory: BoughtPlayer[];
   biddingWars: BiddingWarHighlight[];
+  lotReplays: LotReplayEntry[];
   sealedBidWinners: string[];
   lastSale: RoomState['lastSale'];
   acceleratedStarted: boolean;
@@ -114,7 +165,7 @@ interface InternalRoom {
   phaseTransitionAt: number | null;
   rtmAiDecisionAt: number | null;
   recentBidders: TeamCode[];
-  currentLotBidSteps: { teamCode: TeamCode; amountLakhs: number }[];
+  currentLotBidSteps: LotReplayStep[];
   sealedRevealActionAt: number | null;
   lastCompletedLotSnapshot: CompletedLotSnapshot | null;
   lastSoundboardAt: Map<string, number>;
@@ -143,11 +194,11 @@ function generateCode(existingMap: Map<string, unknown>, prefix = ''): string {
   return `${prefix}${Date.now().toString().slice(-4)}`;
 }
 
-function getDefaultPurseForFormat(format: AuctionFormat): number {
+function getDefaultPurseForFormat(format: AuctionFormat, enableRetentions?: boolean): number {
   if (format === 'MEGA') return 12000;
-  if (format === 'MINI') return 5500;
+  if (format === 'MINI') return enableRetentions ? 12000 : 5500;
   if (format === 'LEGENDS') return 12000;
-  if (format === 'WPL') return 8500;
+  if (format === 'WPL') return 1500;
   return 8500;
 }
 
@@ -163,9 +214,9 @@ function getDefaultSquadLimits(
     format === 'EXPRESS'
       ? { minSquad: 6, maxSquad: 12, maxOverseas: 5 }
       : format === 'MINI'
-        ? { minSquad: 6, maxSquad: 14, maxOverseas: 6 }
+        ? { minSquad: 10, maxSquad: 25, maxOverseas: 8 }
         : format === 'WPL'
-          ? { minSquad: 6, maxSquad: 12, maxOverseas: 5 }
+          ? { minSquad: 15, maxSquad: 18, maxOverseas: 6 }
           : format === 'LEGENDS'
             ? { minSquad: 8, maxSquad: 15, maxOverseas: 6 }
             : { minSquad: 10, maxSquad: 25, maxOverseas: 8 };
@@ -184,45 +235,124 @@ function getRoomPlayer(room: InternalRoom, id: string): Player | undefined {
   return PLAYER_MAP[id] || room.state.customPlayers.find((p) => p.id === id);
 }
 
+function estimateCarryoverSalaryLakhs(player: Player): number {
+  const fair = estimatePlayerMarketValue(player, 1);
+  return Math.max(player.basePriceLakhs, Math.min(1800, Math.round(fair / 25) * 25));
+}
+
+function buildMiniCarryoverSquads(room: InternalRoom): Set<string> {
+  const { state } = room;
+  const retainedIds = new Set<string>();
+  const iplPool = IPL_PLAYERS.filter((p) => !p.pool || p.pool === 'IPL');
+  const targetPursesLeft: Record<TeamCode, number> = {
+    PBKS: 7200,
+    RCB: 6800,
+    DC: 6200,
+    LSG: 5800,
+    GT: 5600,
+    CSK: 5200,
+    RR: 4800,
+    MI: 4500,
+    KKR: 4400,
+    SRH: 4200,
+  };
+
+  for (const team of state.teams) {
+    team.players = [];
+    team.purseLakhs = 12000;
+    team.rtmRemaining = 0;
+
+    const targetLeft = targetPursesLeft[team.teamCode] ?? 5200;
+    const maxSpend = 12000 - targetLeft;
+    const candidates = iplPool
+      .filter((p) => p.franchises.includes(team.teamCode) && !retainedIds.has(p.id))
+      .sort((a, b) => {
+        const aCurrent = a.franchises[a.franchises.length - 1] === team.teamCode ? 1 : 0;
+        const bCurrent = b.franchises[b.franchises.length - 1] === team.teamCode ? 1 : 0;
+        if (aCurrent !== bCurrent) return bCurrent - aCurrent;
+        return b.rating - a.rating;
+      });
+
+    let osCarried = 0;
+    for (const p of candidates) {
+      if (team.players.length >= 13) break;
+      if (p.overseas && osCarried >= 4) continue;
+      const cost = estimateCarryoverSalaryLakhs(p);
+      if (12000 - (team.purseLakhs - cost) > maxSpend && team.players.length >= 9) continue;
+      if (team.purseLakhs - cost < 3200) continue;
+      team.purseLakhs -= cost;
+      if (p.overseas) osCarried++;
+      retainedIds.add(p.id);
+      team.players.push({
+        playerId: p.id,
+        name: p.name,
+        role: p.role,
+        country: p.country,
+        overseas: p.overseas,
+        priceLakhs: cost,
+        setId: p.setId,
+        rating: p.rating,
+        soldAt: Date.now(),
+        teamCode: team.teamCode,
+        isRetained: true,
+      });
+    }
+  }
+
+  return retainedIds;
+}
+
 function applyRetentionsToRoom(room: InternalRoom, enabled: boolean): void {
   const { state } = room;
   if (state.phase !== 'LOBBY') return;
 
-  const basePurse = state.settings.initialPurseLakhs;
   state.settings.enableRetentions = enabled;
-  const retainedIds = new Set<string>();
+  if (state.settings.format === 'MINI') {
+    const nextCap = enabled ? 12000 : 5500;
+    state.settings.initialPurseLakhs = nextCap;
+    for (const t of state.teams) {
+      t.initialPurseLakhs = nextCap;
+    }
+  }
+  const basePurse = state.settings.initialPurseLakhs;
+  let retainedIds = new Set<string>();
 
-  for (const team of state.teams) {
-    team.players = [];
-    team.purseLakhs = basePurse;
-    team.rtmRemaining =
-      state.settings.enableRtm && isRtmAllowedForFormat(state.settings.format)
-        ? state.settings.format === 'EXPRESS'
-          ? 1
-          : 2
-        : 0;
+  if (enabled && state.settings.format === 'MINI') {
+    retainedIds = buildMiniCarryoverSquads(room);
+  } else {
+    for (const team of state.teams) {
+      team.players = [];
+      team.purseLakhs = basePurse;
 
-    if (enabled && state.settings.format !== 'WPL' && state.settings.format !== 'LEGENDS') {
-      const list = FRANCHISE_RETENTIONS[team.teamCode] ?? [];
-      for (const ret of list) {
-        const p = PLAYER_MAP[ret.playerId];
-        if (!p || team.purseLakhs < ret.priceLakhs) continue;
-        team.purseLakhs -= ret.priceLakhs;
-        retainedIds.add(p.id);
-        team.players.push({
-          playerId: p.id,
-          name: p.name,
-          role: p.role,
-          country: p.country,
-          overseas: p.overseas,
-          priceLakhs: ret.priceLakhs,
-          setId: p.setId,
-          rating: p.rating,
-          soldAt: Date.now(),
-          teamCode: team.teamCode,
-          isRetained: true,
-        });
+      if (enabled && state.settings.format !== 'WPL' && state.settings.format !== 'LEGENDS') {
+        const list = FRANCHISE_RETENTIONS[team.teamCode] ?? [];
+        for (const ret of list) {
+          const p = PLAYER_MAP[ret.playerId];
+          if (!p || team.purseLakhs < ret.priceLakhs) continue;
+          if (!p.capped && p.overseas) continue;
+          team.purseLakhs -= ret.priceLakhs;
+          retainedIds.add(p.id);
+          team.players.push({
+            playerId: p.id,
+            name: p.name,
+            role: p.role,
+            country: p.country,
+            overseas: p.overseas,
+            priceLakhs: ret.priceLakhs,
+            setId: p.setId,
+            rating: p.rating,
+            soldAt: Date.now(),
+            teamCode: team.teamCode,
+            isRetained: true,
+          });
+        }
       }
+
+      team.rtmRemaining = getRtmCardsForRetentions(
+        team.players.length,
+        state.settings.enableRtm,
+        state.settings.format
+      );
     }
   }
 
@@ -236,20 +366,25 @@ function applyRetentionsToRoom(room: InternalRoom, enabled: boolean): void {
 function seedRetentionChoices(room: InternalRoom): void {
   const { state } = room;
   const choices: Partial<Record<TeamCode, string[]>> = {};
+  const confirmed: Partial<Record<TeamCode, boolean>> = {};
   for (const team of state.teams) {
     const preset = FRANCHISE_RETENTIONS[team.teamCode] ?? [];
     choices[team.teamCode] = preset
       .map((r) => r.playerId)
       .filter((id) => Boolean(PLAYER_MAP[id]))
       .slice(0, MAX_RETENTION_PICKS);
+    confirmed[team.teamCode] = team.isAI;
   }
   state.retentionChoices = choices;
+  state.retentionConfirmed = confirmed;
 }
 
-function snapToOfficialBaseSlab(rawLakhs: number): number {
-  let best: number = OFFICIAL_BASE_PRICE_SLABS_LAKHS[0];
+function snapToOfficialBaseSlab(rawLakhs: number, format?: AuctionFormat): number {
+  const slabs =
+    format === 'WPL' ? OFFICIAL_WPL_BASE_PRICE_SLABS_LAKHS : OFFICIAL_BASE_PRICE_SLABS_LAKHS;
+  let best: number = slabs[0];
   let bestDiff = Math.abs(rawLakhs - best);
-  for (const slab of OFFICIAL_BASE_PRICE_SLABS_LAKHS) {
+  for (const slab of slabs) {
     const diff = Math.abs(rawLakhs - slab);
     if (diff < bestDiff) {
       bestDiff = diff;
@@ -282,7 +417,7 @@ function applyCustomRetentionChoices(room: InternalRoom): void {
       if (retainedIds.has(id)) continue;
       if (uniquePicks.includes(id)) continue;
       if (p.capped && cappedPicked >= MAX_CAPPED_RETENTIONS) continue;
-      if (!p.capped && uncappedPicked >= MAX_UNCAPPED_RETENTIONS) continue;
+      if (!p.capped && (p.overseas || uncappedPicked >= MAX_UNCAPPED_RETENTIONS)) continue;
       uniquePicks.push(id);
       if (p.capped) cappedPicked++;
       else uncappedPicked++;
@@ -349,6 +484,11 @@ function captureLotSnapshot(room: InternalRoom, player: Player, label: string): 
       teamsInvolved: [...w.teamsInvolved],
       steps: w.steps.map((s) => ({ ...s })),
     })),
+    lotReplays: (state.lotReplays ?? []).map((r) => ({
+      ...r,
+      teamsInvolved: [...r.teamsInvolved],
+      steps: r.steps.map((s) => ({ ...s })),
+    })),
     sealedBidWinners: [...(state.sealedBidWinners ?? [])],
     lastSale: state.lastSale ? { ...state.lastSale } : null,
     acceleratedStarted: state.acceleratedStarted,
@@ -373,15 +513,20 @@ function createRoom(params: {
   enforceMin18Rule?: boolean;
   auctioneerMode?: AuctioneerMode;
   customPlayers?: CustomPlayerInput[];
+  isOfficial?: boolean;
+  hostUid?: string | null;
+  hostIsOwner?: boolean;
 }): InternalRoom {
   const roomId = generateCode(rooms);
-  const teamCount = Math.max(4, Math.min(10, Math.round(params.teamCount / 2) * 2));
+  const teamCount = Math.max(4, Math.min(10, Math.round(params.teamCount)));
   const selectedCodes = DEFAULT_TEAM_ORDER.slice(0, teamCount);
-  const purse = params.initialPurseLakhs || getDefaultPurseForFormat(params.format);
+  const purse =
+    params.initialPurseLakhs ||
+    getDefaultPurseForFormat(params.format, params.enableRetentions);
   const enforceMin18Rule =
     typeof params.enforceMin18Rule === 'boolean'
       ? params.enforceMin18Rule
-      : params.format === 'MEGA';
+      : params.format === 'MEGA' || (params.format === 'MINI' && Boolean(params.enableRetentions));
   const limits = getDefaultSquadLimits(params.format, enforceMin18Rule);
   const auctioneerMode: AuctioneerMode =
     params.auctioneerMode === 'BLITZ' || params.auctioneerMode === 'DRAMA'
@@ -405,6 +550,7 @@ function createRoom(params: {
     includeAiPlayers: params.isPublic ? true : params.includeAiPlayers !== false,
     enforceMin18Rule,
     auctioneerMode,
+    isOfficial: Boolean(params.isOfficial),
   };
 
   const teams: TeamSlotState[] = selectedCodes.map((code) => ({
@@ -419,7 +565,13 @@ function createRoom(params: {
     maxOverseas: limits.maxOverseas,
     minSquad: limits.minSquad,
     maxSquad: limits.maxSquad,
-    rtmRemaining: settings.enableRtm ? (params.format === 'EXPRESS' ? 1 : 2) : 0,
+    rtmRemaining: settings.enableRtm
+      ? params.format === 'EXPRESS'
+        ? 1
+        : params.enableRetentions
+          ? 2
+          : 6
+      : 0,
   }));
 
   const customPlayers: Player[] = (params.customPlayers ?? [])
@@ -438,7 +590,7 @@ function createRoom(params: {
         battingStyle: 'Right-hand bat',
         bowlingStyle: cp.role === 'BOWL' || cp.role === 'AR' ? 'Right-arm medium' : 'None',
         setId: 'MARQUEE',
-        basePriceLakhs: snapToOfficialBaseSlab(Number(cp.basePriceLakhs) || 50),
+        basePriceLakhs: snapToOfficialBaseSlab(Number(cp.basePriceLakhs) || 50, params.format),
         rating: Math.max(65, Math.min(98, Number(cp.rating) || 82)),
         age: 24,
         capped: true,
@@ -453,6 +605,8 @@ function createRoom(params: {
     roomId,
     roomName: params.roomName.trim().slice(0, 40) || `IPL ${params.format} Room`,
     hostSessionId: params.hostSessionId,
+    hostUid: params.hostUid ?? null,
+    hostIsOwner: Boolean(params.hostIsOwner),
     phase: 'LOBBY',
     settings,
     teams,
@@ -503,9 +657,13 @@ function createRoom(params: {
     tradeWindowEndsAt: null,
     tradeWindowRemainingSec: 0,
     biddingWars: [],
+    lotReplays: [],
+    spectators: [],
+    tradeChat: [],
     badges: [],
     sealedBidWinners: [],
     retentionChoices: {},
+    retentionConfirmed: {},
     canUndoLastLot: false,
     lastUndoLabel: null,
   };
@@ -533,16 +691,18 @@ function createRoom(params: {
 }
 
 function getClientSafeState(state: RoomState): RoomState {
-  if (state.sealedBid && !state.sealedBid.revealed) {
+  const { hostUid: _hiddenHostUid, ...publicState } = state;
+  void _hiddenHostUid;
+  if (publicState.sealedBid && !publicState.sealedBid.revealed) {
     return {
-      ...state,
+      ...publicState,
       sealedBid: {
-        ...state.sealedBid,
+        ...publicState.sealedBid,
         bids: [],
       },
     };
   }
-  return state;
+  return publicState;
 }
 
 function send(ws: WebSocket, msg: ServerToClientMessage): void {
@@ -560,7 +720,102 @@ function broadcast(room: InternalRoom, msg: ServerToClientMessage): void {
   }
 }
 
+function sendToTeamSession(
+  room: InternalRoom,
+  teamCode: TeamCode,
+  msg: ServerToClientMessage
+): void {
+  const team = room.state.teams.find((t) => t.teamCode === teamCode);
+  if (!team?.sessionId) return;
+  const payload = JSON.stringify(msg);
+  for (const client of room.clients) {
+    if (client.sessionId === team.sessionId && client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(payload);
+    }
+  }
+}
+
+function syncSpectators(room: InternalRoom): boolean {
+  const claimedSessions = new Set(
+    room.state.teams.map((t) => t.sessionId).filter((sid): sid is string => Boolean(sid))
+  );
+  const specMap = new Map<string, SpectatorInfo>();
+  for (const c of room.clients) {
+    if (!c.sessionId || claimedSessions.has(c.sessionId)) continue;
+    if (!specMap.has(c.sessionId)) {
+      specMap.set(c.sessionId, {
+        sessionId: c.sessionId,
+        name: c.displayName || 'Spectator',
+        joinedAt: c.joinedAt ?? Date.now(),
+      });
+    }
+  }
+  const next = Array.from(specMap.values());
+  const prev = room.state.spectators ?? [];
+  const changed =
+    next.length !== prev.length ||
+    next.some((s, i) => prev[i]?.sessionId !== s.sessionId || prev[i]?.name !== s.name);
+  room.state.spectators = next;
+  return changed;
+}
+
+function pushLotStep(
+  room: InternalRoom,
+  type: LotReplayStepType,
+  teamCode: TeamCode | null,
+  amountLakhs: number,
+  note?: string
+): void {
+  room.currentLotBidSteps.push({
+    stepIndex: room.currentLotBidSteps.length,
+    type,
+    teamCode,
+    amountLakhs,
+    note,
+    timestamp: Date.now(),
+  });
+}
+
+function recordLotReplay(
+  room: InternalRoom,
+  player: Player,
+  status: 'SOLD' | 'UNSOLD' | 'RTM',
+  winnerTeam: TeamCode | null,
+  finalPriceLakhs: number,
+  rtmTeam?: TeamCode | null
+): void {
+  const { state } = room;
+  const bidSteps = room.currentLotBidSteps.filter(
+    (s): s is LotReplayStep & { teamCode: TeamCode } => s.type === 'BID' && Boolean(s.teamCode)
+  );
+  const teamsInvolved = Array.from(
+    new Set([
+      ...room.currentLotBidSteps.map((s) => s.teamCode).filter((c): c is TeamCode => Boolean(c)),
+      ...(winnerTeam ? [winnerTeam] : []),
+    ])
+  );
+  const entry: LotReplayEntry = {
+    id: randomUUID().slice(0, 8),
+    lotNumber: (state.lotReplays?.length ?? 0) + 1,
+    playerId: player.id,
+    playerName: player.name,
+    role: player.role,
+    setId: state.acceleratedStarted ? 'ACCELERATED' : player.setId,
+    basePriceLakhs: player.basePriceLakhs,
+    finalPriceLakhs,
+    status,
+    winnerTeam,
+    rtmTeam: rtmTeam ?? null,
+    teamsInvolved,
+    bidCount: bidSteps.length,
+    steps: room.currentLotBidSteps.map((s) => ({ ...s })),
+    endedAt: Date.now(),
+  };
+  state.lotReplays = [...(state.lotReplays ?? []), entry].slice(-250);
+}
+
 function broadcastState(room: InternalRoom): void {
+  syncSpectators(room);
   room.state.updatedAt = Date.now();
   broadcast(room, { type: 'room:state', state: getClientSafeState(room.state) });
 }
@@ -625,14 +880,16 @@ function computeAiValuation(
   }
 
   const remainingSlots = Math.max(0, team.minSquad - team.players.length - 1);
-  const reserve = remainingSlots * Math.max(30, Math.round(50 * purseScale));
+  const minSlotReserve = room.state.settings.format === 'WPL' ? 10 : 30;
+  const reserve = remainingSlots * Math.max(minSlotReserve, Math.round(50 * purseScale));
   const maxSafe = Math.max(0, team.purseLakhs - reserve);
 
   if (Math.random() < 0.08 && player.setId !== 'MARQUEE') {
     fair *= 0.58;
   }
 
-  return Math.max(0, Math.min(maxSafe, Math.round(fair / 10) * 10));
+  const stepRound = room.state.settings.format === 'WPL' ? 5 : 10;
+  return Math.max(0, Math.min(maxSafe, Math.round(fair / stepRound) * stepRound));
 }
 
 function getOrBuildPlayerValuations(room: InternalRoom, player: Player): Map<TeamCode, number> {
@@ -664,7 +921,8 @@ function canTeamBid(
     return { ok: false, reason: 'You already hold the highest bid' };
   }
   const slotsLeftAfterThis = Math.max(0, team.minSquad - team.players.length - 1);
-  const minReserve = slotsLeftAfterThis * 30;
+  const minSlotCost = room.state.settings.format === 'WPL' ? 10 : 30;
+  const minReserve = slotsLeftAfterThis * minSlotCost;
   if (bidAmount > team.purseLakhs) {
     return { ok: false, reason: 'Insufficient purse remaining' };
   }
@@ -690,6 +948,31 @@ function finalizeRoomCompleted(room: InternalRoom): void {
   room.phaseTransitionAt = null;
   room.sealedRevealActionAt = null;
   state.badges = computeManagerBadges(state);
+
+  if (state.settings.enforceMin18Rule) {
+    const dqTeams = state.teams
+      .filter((t) => t.players.length < MIN_SQUAD_FOR_QUALIFICATION)
+      .map((t) => t.teamCode);
+    const minSpendFloor = Math.round(state.settings.initialPurseLakhs * 0.75);
+    const underSpendTeams = state.teams
+      .filter((t) => t.initialPurseLakhs - t.purseLakhs < minSpendFloor)
+      .map((t) => t.teamCode);
+    if (dqTeams.length > 0 || underSpendTeams.length > 0) {
+      pushLog(room, {
+        teamCode: state.teams[0].teamCode,
+        amountLakhs: 0,
+        managerName: 'Compliance Desk',
+        type: 'SYSTEM',
+        message: [
+          dqTeams.length > 0 ? `Under 18 DQ: ${dqTeams.join(', ')}` : '',
+          underSpendTeams.length > 0 ? `Below 75% spend floor forfeit: ${underSpendTeams.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    }
+  }
+
   pushLog(room, {
     teamCode: state.teams[0].teamCode,
     amountLakhs: 0,
@@ -855,6 +1138,7 @@ function revealSealedBid(room: InternalRoom): void {
 
   if (top) {
     state.sealedBidWinners = [...(state.sealedBidWinners ?? []), top.teamCode];
+    pushLotStep(room, 'SEALED_WIN', top.teamCode, top.amountLakhs, 'Highest sealed bid');
     pushLog(room, {
       teamCode: top.teamCode,
       amountLakhs: top.amountLakhs,
@@ -957,6 +1241,7 @@ function startNextPlayer(room: InternalRoom): void {
   room.aiNextDelayMs = getAiDelay(state.settings.aiSpeed);
   room.phaseTransitionAt = null;
   room.playerValuations.delete(player.id);
+  pushLotStep(room, 'OPEN', null, player.basePriceLakhs, 'Lot opened on block');
 
   broadcastState(room);
 }
@@ -994,12 +1279,14 @@ function placeBid(
   const minNext = getNextBidLakhs(
     state.currentBidLakhs,
     hasBid,
-    state.currentPlayer.basePriceLakhs
+    state.currentPlayer.basePriceLakhs,
+    state.settings.format
   );
 
+  const stepUnit = state.settings.format === 'WPL' ? 5 : 10;
   const amount =
     customAmountLakhs && customAmountLakhs >= minNext
-      ? Math.round(customAmountLakhs / 10) * 10
+      ? Math.round(customAmountLakhs / stepUnit) * stepUnit
       : minNext;
 
   const check = canTeamBid(room, team, state.currentPlayer, amount);
@@ -1010,7 +1297,7 @@ function placeBid(
   state.currentBidLakhs = amount;
 
   room.recentBidders.push(teamCode);
-  room.currentLotBidSteps.push({ teamCode, amountLakhs: amount });
+  pushLotStep(room, 'BID', teamCode, amount);
   state.bidWar = detectBidWar(room.recentBidders);
 
   const vibeDelta =
@@ -1108,9 +1395,28 @@ function completeSale(
   winningTeam.players.push(bought);
   state.soldHistory = [bought, ...state.soldHistory];
 
-  // Record bidding war highlight reel when lot had intense bidding
-  if (room.currentLotBidSteps.length >= 4) {
-    const uniqueTeams = Array.from(new Set(room.currentLotBidSteps.map((s) => s.teamCode)));
+  // Record full lot replay timeline & bidding war highlight reel
+  pushLotStep(
+    room,
+    'SOLD',
+    winningTeam.teamCode,
+    price,
+    viaRtm ? 'Sold via RTM' : 'Hammer down'
+  );
+  recordLotReplay(
+    room,
+    player,
+    viaRtm ? 'RTM' : 'SOLD',
+    winningTeam.teamCode,
+    price,
+    viaRtm ? winningTeam.teamCode : null
+  );
+
+  const bidOnlySteps = room.currentLotBidSteps
+    .filter((s): s is LotReplayStep & { teamCode: TeamCode } => s.type === 'BID' && Boolean(s.teamCode))
+    .map((s) => ({ teamCode: s.teamCode, amountLakhs: s.amountLakhs }));
+  if (bidOnlySteps.length >= 4) {
+    const uniqueTeams = Array.from(new Set(bidOnlySteps.map((s) => s.teamCode)));
     const war: BiddingWarHighlight = {
       id: randomUUID().slice(0, 8),
       playerId: player.id,
@@ -1119,9 +1425,9 @@ function completeSale(
       winnerTeam: winningTeam.teamCode,
       finalPriceLakhs: price,
       basePriceLakhs: player.basePriceLakhs,
-      bidCount: room.currentLotBidSteps.length,
+      bidCount: bidOnlySteps.length,
       teamsInvolved: uniqueTeams,
-      steps: room.currentLotBidSteps.slice(-10),
+      steps: bidOnlySteps.slice(-10),
       endedAt: Date.now(),
     };
     const nextWars = [...(state.biddingWars ?? []), war];
@@ -1233,6 +1539,9 @@ function finalizeCurrentPlayer(room: InternalRoom): void {
   }
 
   captureLotSnapshot(room, player, `${player.name} (Unsold)`);
+  pushLotStep(room, 'UNSOLD', null, player.basePriceLakhs, 'No bids — went unsold');
+  recordLotReplay(room, player, 'UNSOLD', null, 0);
+  room.currentLotBidSteps = [];
   state.unsoldIds.push(player.id);
   state.lastSale = {
     player,
@@ -1307,6 +1616,9 @@ setInterval(() => {
           completeSale(room, sb.player, sb.winnerTeam, sb.winningAmountLakhs, false);
         } else {
           captureLotSnapshot(room, sb.player, `${sb.player.name} (Unsold)`);
+          pushLotStep(room, 'UNSOLD', null, sb.player.basePriceLakhs, 'No secret bids submitted');
+          recordLotReplay(room, sb.player, 'UNSOLD', null, 0);
+          room.currentLotBidSteps = [];
           state.unsoldIds.push(sb.player.id);
           state.lastSale = {
             player: sb.player,
@@ -1367,9 +1679,11 @@ setInterval(() => {
             pending.amountLakhs <= val * 1.15 &&
             canTeamBid(room, rtmTeam, pending.player, pending.amountLakhs, true).ok;
           if (!shouldRaise) {
+            pushLotStep(room, 'RTM_DECLINE', pending.rtmTeam, pending.amountLakhs, 'Declined RTM card');
             completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
           } else {
             const winTeam = state.teams.find((t) => t.teamCode === pending.winningTeam);
+            pushLotStep(room, 'RTM_CALL', pending.rtmTeam, pending.amountLakhs, 'Raised RTM card');
             pending.stage = 'FINAL_HIKE';
             pending.expiresAt = Date.now() + 12000;
             pending.remainingSec = 12;
@@ -1399,6 +1713,7 @@ setInterval(() => {
           if (winTeam && canAfford && candidateHike <= val * 1.2) {
             pending.amountLakhs = candidateHike;
             pending.hikeApplied = true;
+            pushLotStep(room, 'RTM_HIKE', pending.winningTeam, candidateHike, 'Submitted final RTM hike');
             const rtmTeam = state.teams.find((t) => t.teamCode === pending.rtmTeam);
             if (!rtmTeam || !canTeamBid(room, rtmTeam, pending.player, candidateHike, true).ok) {
               pushLog(room, {
@@ -1427,6 +1742,7 @@ setInterval(() => {
             });
             broadcastState(room);
           } else {
+            pushLotStep(room, 'RTM_MATCH', pending.rtmTeam, pending.amountLakhs, 'No hike — RTM matched');
             completeSale(room, pending.player, pending.rtmTeam, pending.amountLakhs, true);
           }
           continue;
@@ -1439,6 +1755,13 @@ setInterval(() => {
           rtmTeam &&
           pending.amountLakhs <= val * 1.18 &&
           canTeamBid(room, rtmTeam, pending.player, pending.amountLakhs, true).ok;
+        pushLotStep(
+          room,
+          shouldMatch ? 'RTM_MATCH' : 'RTM_DECLINE',
+          pending.rtmTeam,
+          pending.amountLakhs,
+          shouldMatch ? 'Matched final RTM hike' : 'Walked away from RTM hike'
+        );
         completeSale(
           room,
           pending.player,
@@ -1484,7 +1807,12 @@ setInterval(() => {
     if (state.settings.includeAiPlayers && now - room.lastAiBidAt >= room.aiNextDelayMs) {
       const player = state.currentPlayer;
       const hasBid = state.currentBidderTeam !== null;
-      const nextBid = getNextBidLakhs(state.currentBidLakhs, hasBid, player.basePriceLakhs);
+      const nextBid = getNextBidLakhs(
+        state.currentBidLakhs,
+        hasBid,
+        player.basePriceLakhs,
+        state.settings.format
+      );
       const valuations = getOrBuildPlayerValuations(room, player);
 
       const eligibleAIs = state.teams.filter((t) => {
@@ -1624,6 +1952,7 @@ function serializePublicRooms(): PublicRoomSummary[] {
       format: state.settings.format,
       phase: state.phase,
       humanCount: state.teams.filter((t) => !t.isAI).length,
+      spectatorCount: state.spectators?.length ?? 0,
       teamCount: state.settings.teamCount,
       currentSet: state.currentPlayer
         ? state.acceleratedStarted
@@ -1633,9 +1962,17 @@ function serializePublicRooms(): PublicRoomSummary[] {
       soldCount: state.soldHistory.length,
       totalPoolSize: state.totalPoolSize,
       createdAt: state.createdAt,
+      isOfficial: Boolean(state.settings.isOfficial),
     });
   }
-  return list.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
+  return list
+    .sort((a, b) => {
+      const aOff = a.isOfficial ? 1 : 0;
+      const bOff = b.isOfficial ? 1 : 0;
+      if (aOff !== bOff) return bOff - aOff;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, 20);
 }
 
 // Seed one lively public room
@@ -1735,6 +2072,7 @@ const PHOTO_UA = 'BidCamp/1.0 (https://bidcamp.app; educational cricket simulato
 function isAllowedPhotoHost(urlStr: string): boolean {
   try {
     const parsed = new URL(urlStr);
+    if (parsed.protocol !== 'https:') return false;
     const h = parsed.hostname.toLowerCase();
     return (
       h.endsWith('.wikimedia.org') ||
@@ -2025,7 +2363,7 @@ function executeTrade(
 
 async function bootstrap() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size, duels: duels.size });
@@ -2057,10 +2395,17 @@ async function bootstrap() {
     res.json({ rooms: serializePublicRooms() });
   });
 
-  app.post('/api/rooms', (req, res) => {
+  app.post('/api/rooms', async (req, res) => {
     const body = req.body ?? {};
     const validFormats: AuctionFormat[] = ['MEGA', 'MINI', 'EXPRESS', 'LEGENDS', 'WPL'];
     const format: AuctionFormat = validFormats.includes(body.format) ? body.format : 'MEGA';
+
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
+    const verified = await verifyFirebaseIdToken(bearerToken);
 
     const room = createRoom({
       roomName: typeof body.roomName === 'string' ? body.roomName : `IPL ${format} Auction`,
@@ -2072,7 +2417,7 @@ async function bootstrap() {
       aiSpeed:
         body.aiSpeed === 'FAST' || body.aiSpeed === 'DRAMATIC' ? body.aiSpeed : 'NORMAL',
       initialPurseLakhs:
-        typeof body.initialPurseLakhs === 'number' && body.initialPurseLakhs >= 2000
+        typeof body.initialPurseLakhs === 'number' && body.initialPurseLakhs >= 1000
           ? Math.min(20000, Math.round(body.initialPurseLakhs))
           : undefined,
       enableRetentions: Boolean(body.enableRetentions),
@@ -2087,6 +2432,9 @@ async function bootstrap() {
           ? body.auctioneerMode
           : 'CLASSIC',
       customPlayers: Array.isArray(body.customPlayers) ? body.customPlayers : undefined,
+      isOfficial: Boolean(body.isOfficial && verified?.isSiteOwner),
+      hostUid: verified?.uid ?? null,
+      hostIsOwner: Boolean(verified?.isSiteOwner),
     });
 
     if (body.teamCode && DEFAULT_TEAM_ORDER.includes(body.teamCode)) {
@@ -2105,8 +2453,7 @@ async function bootstrap() {
     if (body.autoStart === true) {
       if (
         room.state.settings.enableRetentions &&
-        format !== 'WPL' &&
-        format !== 'LEGENDS'
+        (format === 'MEGA' || format === 'EXPRESS')
       ) {
         seedRetentionChoices(room);
         room.state.phase = 'RETENTION_ROOM';
@@ -2115,7 +2462,7 @@ async function bootstrap() {
           amountLakhs: 0,
           managerName: 'Auctioneer',
           type: 'SYSTEM',
-          message: 'Retention & RTM Strategy Room open! Pick up to 4 players per franchise.',
+          message: 'Retention & RTM Strategy Room open! Keep up to 6 players (max 5 capped, max 2 Indian uncapped).',
         });
       } else {
         startNextPlayer(room);
@@ -2139,6 +2486,35 @@ async function bootstrap() {
       return;
     }
     res.json({ state: getClientSafeState(room.state) });
+  });
+
+  app.delete('/api/rooms/:roomId', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
+    const verified = await verifyFirebaseIdToken(bearerToken);
+    if (!verified?.isSiteOwner) {
+      res.status(403).json({ error: 'Only the BidCamp owner can close public rooms.' });
+      return;
+    }
+    const roomId = String(req.params.roomId).toUpperCase().trim();
+    const room = rooms.get(roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    for (const c of room.clients) {
+      send(c.ws, {
+        type: 'room:error',
+        error: `Room ${roomId} was closed by the BidCamp host.`,
+      });
+      c.roomId = null;
+    }
+    room.clients.clear();
+    rooms.delete(roomId);
+    res.json({ ok: true, roomId });
   });
 
   const server = http.createServer(app);
@@ -2167,7 +2543,11 @@ async function bootstrap() {
               if (team && team.connected) {
                 team.connected = false;
                 broadcastState(room);
+              } else if (syncSpectators(room)) {
+                broadcastState(room);
               }
+            } else if (syncSpectators(room)) {
+              broadcastState(room);
             }
           }
         }
@@ -2287,6 +2667,10 @@ async function bootstrap() {
         client.roomId = code;
         client.sessionId = msg.sessionId || randomUUID();
         client.displayName = (msg.displayName || 'Manager').trim().slice(0, 24) || 'Manager';
+        client.joinedAt = Date.now();
+        client.uid = null;
+        client.emailVerified = false;
+        client.isSiteOwner = false;
         room.clients.add(client);
 
         if (room.state.hostSessionId === 'system-seed-host') {
@@ -2301,6 +2685,35 @@ async function bootstrap() {
 
         send(ws, { type: 'room:state', state: getClientSafeState(room.state) });
         broadcastState(room);
+
+        // Verify Firebase ID token asynchronously for cross-device host recovery
+        if (msg.idToken && typeof msg.idToken === 'string') {
+          const joinedSessionId = client.sessionId;
+          const joinedRoomId = code;
+          void verifyFirebaseIdToken(msg.idToken).then((verified) => {
+            if (!verified) return;
+            if (client.roomId !== joinedRoomId || client.sessionId !== joinedSessionId) return;
+            client.uid = verified.uid;
+            client.emailVerified = verified.emailVerified;
+            client.isSiteOwner = verified.isSiteOwner;
+
+            let restoredHost = false;
+            if (room.state.hostUid && verified.uid === room.state.hostUid) {
+              if (room.state.hostSessionId !== joinedSessionId) {
+                room.state.hostSessionId = joinedSessionId;
+                restoredHost = true;
+              }
+            } else if (verified.isSiteOwner && room.state.settings.isOfficial) {
+              if (room.state.hostSessionId !== joinedSessionId) {
+                room.state.hostSessionId = joinedSessionId;
+                restoredHost = true;
+              }
+            }
+            if (restoredHost) {
+              broadcastState(room);
+            }
+          });
+        }
         return;
       }
 
@@ -2314,7 +2727,10 @@ async function bootstrap() {
         return;
       }
 
-      const isHost = client.sessionId === room.state.hostSessionId;
+      const isHost =
+        client.sessionId === room.state.hostSessionId ||
+        Boolean(client.uid && room.state.hostUid && client.uid === room.state.hostUid) ||
+        Boolean(client.isSiteOwner && room.state.settings.isOfficial);
 
       switch (msg.type) {
         case 'room:claim_team': {
@@ -2327,18 +2743,34 @@ async function bootstrap() {
             send(ws, { type: 'room:error', error: `${target.teamCode} is already taken.` });
             return;
           }
+          if (room.state.roomLocked && !isHost && target.sessionId !== client.sessionId) {
+            send(ws, { type: 'room:error', error: 'Room seats are currently locked by the host.' });
+            return;
+          }
           for (const t of room.state.teams) {
             if (t.sessionId === client.sessionId && t.teamCode !== target.teamCode) {
               t.isAI = true;
               t.sessionId = null;
               t.connected = false;
               t.managerName = AI_MANAGER_NAMES[t.teamCode];
+              if (room.state.phase === 'RETENTION_ROOM') {
+                room.state.retentionConfirmed = {
+                  ...(room.state.retentionConfirmed ?? {}),
+                  [t.teamCode]: true,
+                };
+              }
             }
           }
           target.isAI = false;
           target.sessionId = client.sessionId;
           target.connected = true;
           target.managerName = client.displayName;
+          if (room.state.phase === 'RETENTION_ROOM') {
+            room.state.retentionConfirmed = {
+              ...(room.state.retentionConfirmed ?? {}),
+              [target.teamCode]: false,
+            };
+          }
           broadcastState(room);
           break;
         }
@@ -2350,8 +2782,193 @@ async function bootstrap() {
             owned.sessionId = null;
             owned.connected = false;
             owned.managerName = AI_MANAGER_NAMES[owned.teamCode];
+            if (room.state.phase === 'RETENTION_ROOM') {
+              room.state.retentionConfirmed = {
+                ...(room.state.retentionConfirmed ?? {}),
+                [owned.teamCode]: true,
+              };
+            }
             broadcastState(room);
           }
+          break;
+        }
+
+        case 'room:toggle_chat_mute': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can mute or unmute room chat.' });
+            return;
+          }
+          room.state.chatMuted = Boolean(msg.muted);
+          pushLog(room, {
+            teamCode: room.state.teams[0].teamCode,
+            amountLakhs: 0,
+            managerName: 'Host',
+            type: 'SYSTEM',
+            message: room.state.chatMuted
+              ? 'Host muted room chat.'
+              : 'Host unmuted room chat.',
+          });
+          broadcastState(room);
+          break;
+        }
+
+        case 'room:toggle_lock': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can lock or unlock room seats.' });
+            return;
+          }
+          room.state.roomLocked = Boolean(msg.locked);
+          pushLog(room, {
+            teamCode: room.state.teams[0].teamCode,
+            amountLakhs: 0,
+            managerName: 'Host',
+            type: 'SYSTEM',
+            message: room.state.roomLocked
+              ? 'Host locked room seats — new joins watch as spectators.'
+              : 'Host unlocked room seats.',
+          });
+          broadcastState(room);
+          break;
+        }
+
+        case 'room:kick_team': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can remove a seated manager.' });
+            return;
+          }
+          const target = room.state.teams.find((t) => t.teamCode === msg.teamCode);
+          if (!target || target.isAI) {
+            send(ws, { type: 'room:error', error: 'No human manager is seated there.' });
+            return;
+          }
+          const kickedSessionId = target.sessionId;
+          const kickedName = target.managerName;
+          target.isAI = true;
+          target.sessionId = null;
+          target.connected = false;
+          target.managerName = AI_MANAGER_NAMES[target.teamCode];
+          if (room.state.phase === 'RETENTION_ROOM') {
+            room.state.retentionConfirmed = {
+              ...(room.state.retentionConfirmed ?? {}),
+              [target.teamCode]: true,
+            };
+          }
+          for (const c of room.clients) {
+            if (c.sessionId === kickedSessionId) {
+              send(c.ws, {
+                type: 'room:error',
+                error: `You were moved out of the ${target.teamCode} seat by the host.`,
+              });
+            }
+          }
+          pushLog(room, {
+            teamCode: target.teamCode,
+            amountLakhs: 0,
+            managerName: 'Host',
+            type: 'SYSTEM',
+            message: `Host handed ${target.teamCode} (${kickedName}) back to AI so bidding keeps moving.`,
+          });
+          syncSpectators(room);
+          broadcastState(room);
+          break;
+        }
+
+        case 'room:host_announce': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can post announcements.' });
+            return;
+          }
+          const text = (msg.text || '').trim().slice(0, 140);
+          if (!text) {
+            room.state.hostAnnouncement = null;
+            broadcastState(room);
+            break;
+          }
+          const announcement = {
+            id: randomUUID(),
+            text,
+            senderName: client.displayName || 'Host',
+            timestamp: Date.now(),
+          };
+          room.state.hostAnnouncement = announcement;
+          const sysChat: ChatMessage = {
+            id: randomUUID(),
+            senderName: `Host (${client.displayName || 'Creator'})`,
+            teamCode: null,
+            channel: 'ROOM',
+            text: `📢 ${text}`,
+            timestamp: Date.now(),
+          };
+          room.state.chat = [...room.state.chat, sysChat].slice(-80);
+          broadcast(room, { type: 'room:chat', chatMessage: sysChat });
+          broadcastState(room);
+          break;
+        }
+
+        case 'auction:reauction_player': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can re-auction a sold player.' });
+            return;
+          }
+          const playerId = String(msg.playerId || '').trim();
+          const soldIdx = room.state.soldHistory.findIndex((p) => p.playerId === playerId);
+          if (soldIdx < 0) {
+            send(ws, { type: 'room:error', error: 'Player not found in sold history.' });
+            return;
+          }
+          const soldPlayer = room.state.soldHistory[soldIdx];
+          if (soldPlayer.isRetained) {
+            send(ws, { type: 'room:error', error: 'Retained players cannot be re-auctioned.' });
+            return;
+          }
+          const ownerTeam = room.state.teams.find((t) => t.teamCode === soldPlayer.teamCode);
+          if (ownerTeam) {
+            const pIdx = ownerTeam.players.findIndex((p) => p.playerId === playerId);
+            if (pIdx >= 0) {
+              ownerTeam.players.splice(pIdx, 1);
+            }
+            ownerTeam.purseLakhs += soldPlayer.priceLakhs;
+            if (soldPlayer.viaRtm) {
+              ownerTeam.rtmRemaining += 1;
+            }
+          }
+          room.state.soldHistory.splice(soldIdx, 1);
+          room.state.unsoldIds = room.state.unsoldIds.filter((id) => id !== playerId);
+
+          const fullPlayer =
+            PLAYER_MAP[playerId] ||
+            room.state.customPlayers.find((p) => p.id === playerId) ||
+            null;
+
+          if (fullPlayer) {
+            const prevIdx = room.state.queueIds.indexOf(playerId);
+            const remainingQueue = room.state.queueIds.filter((id) => id !== playerId);
+            if (prevIdx >= 0 && prevIdx <= room.state.currentPlayerIndex) {
+              room.state.currentPlayerIndex = Math.max(0, room.state.currentPlayerIndex - 1);
+            }
+            const insertAt = Math.min(room.state.currentPlayerIndex + 1, remainingQueue.length);
+            remainingQueue.splice(insertAt, 0, playerId);
+            room.state.queueIds = remainingQueue;
+            if (room.state.totalPoolSize < remainingQueue.length) {
+              room.state.totalPoolSize = remainingQueue.length;
+            }
+            if (
+              room.state.phase === 'COMPLETED' ||
+              room.state.phase === 'ROUND_BREAK' ||
+              room.state.phase === 'PAUSED'
+            ) {
+              room.state.currentPlayerIndex = insertAt - 1;
+              startNextPlayer(room);
+            }
+          }
+          pushLog(room, {
+            teamCode: soldPlayer.teamCode,
+            amountLakhs: soldPlayer.priceLakhs,
+            managerName: 'Host',
+            type: 'SYSTEM',
+            message: `Host queued ${soldPlayer.name} for re-auction (refunded ${formatCompactCurrency(soldPlayer.priceLakhs)} to ${soldPlayer.teamCode}).`,
+          });
+          broadcastState(room);
           break;
         }
 
@@ -2397,7 +3014,10 @@ async function bootstrap() {
             battingStyle: 'Right-hand bat',
             bowlingStyle: cp.role === 'BOWL' || cp.role === 'AR' ? 'Right-arm medium' : 'None',
             setId: 'MARQUEE',
-            basePriceLakhs: Math.max(20, Math.min(500, Number(cp.basePriceLakhs) || 50)),
+            basePriceLakhs: snapToOfficialBaseSlab(
+              Number(cp.basePriceLakhs) || 50,
+              room.state.settings.format
+            ),
             rating: Math.max(65, Math.min(98, Number(cp.rating) || 82)),
             age: 24,
             capped: true,
@@ -2421,8 +3041,7 @@ async function bootstrap() {
           if (room.state.phase === 'LOBBY') {
             if (
               room.state.settings.enableRetentions &&
-              room.state.settings.format !== 'WPL' &&
-              room.state.settings.format !== 'LEGENDS'
+              (room.state.settings.format === 'MEGA' || room.state.settings.format === 'EXPRESS')
             ) {
               seedRetentionChoices(room);
               room.state.phase = 'RETENTION_ROOM';
@@ -2431,7 +3050,7 @@ async function bootstrap() {
                 amountLakhs: 0,
                 managerName: 'Auctioneer',
                 type: 'SYSTEM',
-                message: 'Retention & RTM Strategy Room open! Keep up to 6 players (max 5 capped, max 2 uncapped).',
+                message: 'Retention & RTM Strategy Room open! Keep up to 6 players (max 5 capped, max 2 Indian uncapped).',
               });
               broadcastState(room);
               return;
@@ -2482,6 +3101,13 @@ async function bootstrap() {
               });
               return;
             }
+            if (!player.capped && player.overseas) {
+              send(ws, {
+                type: 'room:error',
+                error: 'Real IPL rule: ₹4 Cr uncapped retention slab is for Indian players only.',
+              });
+              return;
+            }
             if (!player.capped && uncappedCount >= MAX_UNCAPPED_RETENTIONS) {
               send(ws, {
                 type: 'room:error',
@@ -2518,6 +3144,30 @@ async function bootstrap() {
           }
           choices[team.teamCode] = current;
           room.state.retentionChoices = { ...choices };
+          if (!team.isAI) {
+            room.state.retentionConfirmed = {
+              ...(room.state.retentionConfirmed ?? {}),
+              [team.teamCode]: false,
+            };
+          }
+          broadcastState(room);
+          break;
+        }
+
+        case 'room:confirm_retention': {
+          if (room.state.phase !== 'RETENTION_ROOM' || !msg.teamCode) return;
+          const team = room.state.teams.find((t) => t.teamCode === msg.teamCode);
+          if (!team) return;
+          const ownsTeam = team.sessionId === client.sessionId;
+          if (!ownsTeam && !(isHost && team.isAI)) {
+            send(ws, { type: 'room:error', error: 'You can only confirm retentions for your franchise.' });
+            return;
+          }
+          const nextConfirmed = msg.enabled !== false;
+          room.state.retentionConfirmed = {
+            ...(room.state.retentionConfirmed ?? {}),
+            [team.teamCode]: nextConfirmed,
+          };
           broadcastState(room);
           break;
         }
@@ -2584,6 +3234,11 @@ async function bootstrap() {
             teamsInvolved: [...w.teamsInvolved],
             steps: w.steps.map((s) => ({ ...s })),
           }));
+          room.state.lotReplays = snap.lotReplays.map((r) => ({
+            ...r,
+            teamsInvolved: [...r.teamsInvolved],
+            steps: r.steps.map((s) => ({ ...s })),
+          }));
           room.state.sealedBidWinners = [...snap.sealedBidWinners];
           room.state.lastSale = snap.lastSale ? { ...snap.lastSale } : null;
           room.state.acceleratedStarted = snap.acceleratedStarted;
@@ -2603,6 +3258,13 @@ async function bootstrap() {
           room.currentLotBidSteps = [];
           if (snap.currentPlayer) {
             room.playerValuations.delete(snap.currentPlayer.id);
+            pushLotStep(
+              room,
+              'OPEN',
+              null,
+              snap.currentPlayer.basePriceLakhs,
+              'Lot reopened on block'
+            );
           }
 
           const undoneLabel = snap.label;
@@ -2646,11 +3308,13 @@ async function bootstrap() {
           const useIt = Boolean(msg.useRtm);
           if (pending.stage === 'RTM_CALL') {
             if (!useIt) {
+              pushLotStep(room, 'RTM_DECLINE', pending.rtmTeam, pending.amountLakhs, 'Declined RTM card');
               completeSale(room, pending.player, pending.winningTeam, pending.amountLakhs, false);
               break;
             }
             // Move to Step 2/3: Winning team gets ONE final hike chance
             const winTeam = room.state.teams.find((t) => t.teamCode === pending.winningTeam);
+            pushLotStep(room, 'RTM_CALL', pending.rtmTeam, pending.amountLakhs, 'Raised RTM card');
             pending.stage = 'FINAL_HIKE';
             pending.expiresAt = Date.now() + 12000;
             pending.remainingSec = 12;
@@ -2672,6 +3336,13 @@ async function bootstrap() {
           }
 
           // Step 3/3: FINAL_MATCH
+          pushLotStep(
+            room,
+            useIt ? 'RTM_MATCH' : 'RTM_DECLINE',
+            pending.rtmTeam,
+            pending.amountLakhs,
+            useIt ? 'Matched final RTM hike' : 'Walked away from RTM hike'
+          );
           completeSale(
             room,
             pending.player,
@@ -2692,6 +3363,7 @@ async function bootstrap() {
             return;
           }
           if (msg.skipHike) {
+            pushLotStep(room, 'RTM_MATCH', pending.rtmTeam, pending.amountLakhs, 'Skipped hike — RTM won');
             completeSale(room, pending.player, pending.rtmTeam, pending.amountLakhs, true);
             break;
           }
@@ -2710,6 +3382,7 @@ async function bootstrap() {
           }
           pending.amountLakhs = hikeAmount;
           pending.hikeApplied = true;
+          pushLotStep(room, 'RTM_HIKE', pending.winningTeam, hikeAmount, 'Submitted final RTM hike');
           const rtmTeam = room.state.teams.find((t) => t.teamCode === pending.rtmTeam);
           if (!rtmTeam || !canTeamBid(room, rtmTeam, pending.player, hikeAmount, true).ok) {
             pushLog(room, {
@@ -2788,6 +3461,31 @@ async function bootstrap() {
           if (!isHost) return;
           if (room.state.phase === 'LIVE' || room.state.phase === 'PAUSED') {
             finalizeCurrentPlayer(room);
+          }
+          break;
+        }
+
+        case 'auction:open_accelerated': {
+          if (!isHost) return;
+          if (
+            (room.state.phase === 'LIVE' || room.state.phase === 'PAUSED') &&
+            room.state.settings.includeAccelerated &&
+            !room.state.acceleratedStarted
+          ) {
+            const remainingIds = room.state.queueIds.slice(room.state.currentPlayerIndex);
+            const mergedUnsold = Array.from(new Set([...room.state.unsoldIds, ...remainingIds]));
+            if (mergedUnsold.length === 0) {
+              send(ws, { type: 'room:error', error: 'No remaining players for Accelerated Round.' });
+              return;
+            }
+            room.state.unsoldIds = mergedUnsold;
+            room.state.currentPlayerIndex = room.state.queueIds.length;
+            room.state.currentPlayer = null;
+            room.state.currentBidderTeam = null;
+            room.state.previousBidderTeam = null;
+            room.state.timerEndsAt = null;
+            room.state.timerRemainingSec = 0;
+            startNextPlayer(room);
           }
           break;
         }
@@ -2979,6 +3677,22 @@ async function bootstrap() {
               if (exec.ok) {
                 room.state.trades = [trade, ...room.state.trades].slice(0, 20);
                 broadcastState(room);
+                const notice: TradeNotice = {
+                  id: randomUUID(),
+                  kind: 'ACCEPTED',
+                  tradeId: trade.id,
+                  fromTeam: fromTeam.teamCode,
+                  toTeam: toTeam.teamCode,
+                  targetTeamCode: fromTeam.teamCode,
+                  offerPlayerId: offerP.playerId,
+                  offerPlayerName: offerP.name,
+                  requestPlayerId: reqP?.playerId ?? null,
+                  requestPlayerName: reqP?.name ?? null,
+                  cashFromSenderLakhs: cash,
+                  note: trade.evaluationNote,
+                  createdAt: Date.now(),
+                };
+                send(ws, { type: 'room:trade_notice', tradeNotice: notice });
               } else {
                 send(ws, { type: 'room:error', error: exec.error || 'Trade could not be executed.' });
               }
@@ -2996,6 +3710,25 @@ async function bootstrap() {
           } else {
             room.state.trades = [trade, ...room.state.trades].slice(0, 20);
             broadcastState(room);
+            const incomingNotice: TradeNotice = {
+              id: randomUUID(),
+              kind: 'INCOMING',
+              tradeId: trade.id,
+              fromTeam: fromTeam.teamCode,
+              toTeam: toTeam.teamCode,
+              targetTeamCode: toTeam.teamCode,
+              offerPlayerId: offerP.playerId,
+              offerPlayerName: offerP.name,
+              requestPlayerId: reqP?.playerId ?? null,
+              requestPlayerName: reqP?.name ?? null,
+              cashFromSenderLakhs: cash,
+              note: trade.evaluationNote,
+              createdAt: trade.createdAt,
+            };
+            sendToTeamSession(room, toTeam.teamCode, {
+              type: 'room:trade_notice',
+              tradeNotice: incomingNotice,
+            });
           }
           break;
         }
@@ -3004,17 +3737,42 @@ async function bootstrap() {
           const trade = room.state.trades.find((t) => t.id === msg.tradeId && t.status === 'PENDING');
           const myTeam = room.state.teams.find((t) => t.sessionId === client.sessionId);
           if (!trade || !myTeam || myTeam.teamCode !== trade.toTeam) return;
+          const offerPName = getRoomPlayer(room, trade.offerPlayerId)?.name ?? trade.offerPlayerId;
+          const reqPName = trade.requestPlayerId
+            ? (getRoomPlayer(room, trade.requestPlayerId)?.name ?? trade.requestPlayerId)
+            : null;
+          let accepted = false;
           if (msg.accept) {
             const exec = executeTrade(room, trade);
             if (!exec.ok) {
               trade.status = 'REJECTED';
               trade.evaluationNote = exec.error || 'Trade no longer valid';
               send(ws, { type: 'room:error', error: trade.evaluationNote });
+            } else {
+              accepted = true;
             }
           } else {
             trade.status = 'REJECTED';
           }
           broadcastState(room);
+          sendToTeamSession(room, trade.fromTeam, {
+            type: 'room:trade_notice',
+            tradeNotice: {
+              id: randomUUID(),
+              kind: accepted ? 'ACCEPTED' : 'REJECTED',
+              tradeId: trade.id,
+              fromTeam: trade.fromTeam,
+              toTeam: trade.toTeam,
+              targetTeamCode: trade.fromTeam,
+              offerPlayerId: trade.offerPlayerId,
+              offerPlayerName: offerPName,
+              requestPlayerId: trade.requestPlayerId,
+              requestPlayerName: reqPName,
+              cashFromSenderLakhs: trade.cashFromSenderLakhs,
+              note: trade.evaluationNote,
+              createdAt: Date.now(),
+            },
+          });
           break;
         }
 
@@ -3022,15 +3780,56 @@ async function bootstrap() {
           const text = (msg.text || '').trim().slice(0, 220);
           if (!text) return;
           const team = room.state.teams.find((t) => t.sessionId === client.sessionId);
+          if (msg.channel === 'TRADE' && msg.targetTeamCode && team) {
+            const partnerExists = room.state.teams.some(
+              (t) => t.teamCode === msg.targetTeamCode && t.teamCode !== team.teamCode
+            );
+            if (!partnerExists) return;
+            const tradeMsg: ChatMessage = {
+              id: randomUUID(),
+              senderName: client.displayName,
+              teamCode: team.teamCode,
+              targetTeamCode: msg.targetTeamCode,
+              channel: 'TRADE',
+              text,
+              timestamp: Date.now(),
+            };
+            room.state.tradeChat = [...(room.state.tradeChat ?? []), tradeMsg].slice(-120);
+            broadcast(room, { type: 'room:chat', chatMessage: tradeMsg });
+            break;
+          }
+
+          if (room.state.chatMuted && !isHost) {
+            send(ws, { type: 'room:error', error: 'Room chat is muted by the host.' });
+            return;
+          }
+
           const chatMessage: ChatMessage = {
             id: randomUUID(),
             senderName: client.displayName,
             teamCode: team ? team.teamCode : null,
+            channel: 'ROOM',
             text,
             timestamp: Date.now(),
           };
           room.state.chat = [...room.state.chat, chatMessage].slice(-80);
           broadcast(room, { type: 'room:chat', chatMessage });
+          break;
+        }
+
+        case 'chat:delete': {
+          if (!isHost) {
+            send(ws, { type: 'room:error', error: 'Only the host can delete chat messages.' });
+            return;
+          }
+          const messageId = String(msg.messageId || '').trim();
+          if (!messageId) return;
+          if (msg.channel === 'TRADE') {
+            room.state.tradeChat = (room.state.tradeChat ?? []).filter((m) => m.id !== messageId);
+          } else {
+            room.state.chat = room.state.chat.filter((m) => m.id !== messageId);
+          }
+          broadcastState(room);
           break;
         }
 
